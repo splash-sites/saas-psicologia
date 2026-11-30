@@ -24,6 +24,43 @@ const INCLUSOS = [
   "No celular e no computador",
 ];
 
+/**
+ * A aba do pagamento abre no clique (senão o navegador bloqueia o pop-up) e
+ * fica esperando o servidor preparar a cobrança: em vez da página em branco,
+ * mostra o logo e o aviso (2026-11-30, decisão do usuário). Sem script: só
+ * HTML e CSS, com o símbolo da marca em SVG no próprio HTML (a aba herda o
+ * CSP do app, que libera estilo inline).
+ */
+function mostrarEspera(aba: Window) {
+  try {
+    aba.document.open();
+    aba.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preparando a cobrança · Gradatim</title>
+<style>
+  html,body{height:100%;margin:0}
+  body{display:flex;align-items:center;justify-content:center;background:#F7F9F8;color:#12302B;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{display:flex;flex-direction:column;align-items:center;gap:20px;padding:24px;text-align:center}
+  .marca{display:flex;align-items:center;gap:10px;font-size:28px;font-weight:700;letter-spacing:-.5px}
+  .marca svg{width:40px;height:40px}
+  .roda{width:36px;height:36px;border-radius:50%;border:4px solid #CFE3DE;border-top-color:#0F766E;
+    animation:gira .9s linear infinite}
+  @keyframes gira{to{transform:rotate(360deg)}}
+  h1{font-size:20px;margin:0}
+  p{font-size:14px;color:#4A5F5A;margin:0}
+</style></head><body><main>
+  <div class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#F0B93B"/><path d="M8 23h5v-5h5v-5h5V9" fill="none" stroke="#12302B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>gradatim</div>
+  <div class="roda" aria-hidden="true"></div>
+  <h1>Preparando sua cobrança no Asaas…</h1>
+  <p>Leva alguns segundos. Não feche esta aba: ela abre o pagamento sozinha.</p>
+</main></body></html>`);
+    aba.document.close();
+  } catch {
+    // Sem a tela de espera, a aba segue em branco até redirecionar.
+  }
+}
+
 function brl(valor: number): string {
   return `R$ ${valor.toFixed(2).replace(".", ",")}`;
 }
@@ -148,12 +185,18 @@ export function ConfigurarAssinaturaForm({
     // — a seção "Cobrança" substitui este formulário assim que a assinatura
     // é configurada, e desmontaria o componente antes de mirar a aba).
     const aba = window.open("about:blank", "_blank");
+    if (aba) mostrarEspera(aba);
 
     startTransition(async () => {
       const resultado = await configurarAssinatura({}, formData);
       setState(resultado);
-      if (resultado.url && aba && !aba.closed) {
+      if (!aba || aba.closed) return;
+      if (resultado.url) {
         aba.location.href = resultado.url;
+      } else {
+        // Erro, ou cobrança ainda sem link (a seção "Cobrança" mostra o link
+        // assim que aparecer): a aba de espera não tem mais o que mostrar.
+        aba.close();
       }
     });
   }
