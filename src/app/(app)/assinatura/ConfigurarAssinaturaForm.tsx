@@ -151,6 +151,77 @@ export function ConfigurarAssinaturaForm({
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-3 text-lg font-semibold">1. Escolha o ciclo de pagamento</legend>
+        {!cupomAberto ? (
+          <button
+            type="button"
+            onClick={() => setCupomAberto(true)}
+            className="inline-flex items-center gap-2 self-start text-sm font-medium text-teal-800 hover:text-teal-900"
+          >
+            <Ticket className="size-4" aria-hidden />
+            Tem um cupom de desconto? Aplique antes de escolher o plano
+          </button>
+        ) : cupom ? (
+          <div
+            className="flex flex-col gap-3 rounded-xl border-2 border-teal-700 bg-teal-50 p-4 sm:flex-row sm:items-center sm:justify-between"
+            role="status"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 flex-none items-center justify-center rounded-full bg-teal-700 text-white">
+                <Ticket className="size-5" aria-hidden />
+              </span>
+              <p className="flex flex-col">
+                <span className="font-semibold text-teal-900">Cupom {cupom.codigo} aplicado</span>
+                <span className="text-sm text-teal-900">{descricaoDesconto(cupom.desconto)}. Os três planos abaixo já mostram o valor com o desconto: compare antes de assinar.</span>
+              </p>
+            </div>
+            <button type="button" onClick={removerCupom} className="btn btn-outline btn-sm self-start sm:self-auto">
+              Remover
+            </button>
+          </div>
+        ) : (
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Cupom de desconto
+            <span className="text-xs font-normal text-slate-500">Aplique para ver o preço de cada plano com o desconto.</span>
+            <span className="flex flex-col gap-2 sm:flex-row">
+              <input
+                value={cupomTexto}
+                onChange={(e) => {
+                  setCupomTexto(e.target.value);
+                  if (erroCupom) setErroCupom(null);
+                }}
+                onKeyDown={(e) => {
+                  // Enter aplica o cupom, em vez de enviar a assinatura.
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (cupomTexto.trim()) aplicarCupom(cupomTexto);
+                  }
+                }}
+                maxLength={30}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                placeholder="Ex.: BLACK10"
+                aria-invalid={Boolean(erroDoCupom)}
+                className="input uppercase sm:flex-1"
+              />
+              <button
+                type="button"
+                disabled={conferindo || !cupomTexto.trim()}
+                aria-busy={conferindo}
+                onClick={() => aplicarCupom(cupomTexto)}
+                className="btn btn-outline"
+              >
+                {conferindo && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                {conferindo ? "Conferindo..." : "Aplicar"}
+              </button>
+            </span>
+            {erroDoCupom && (
+              <span className="text-xs font-normal text-red-600" role="alert">
+                {erroDoCupom}
+              </span>
+            )}
+          </label>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {ASSINATURA_PLANO.map((id) => {
             const d = detalhesDoPlano(id);
@@ -218,76 +289,6 @@ export function ConfigurarAssinaturaForm({
           })}
         </div>
 
-        {!cupomAberto ? (
-          <button
-            type="button"
-            onClick={() => setCupomAberto(true)}
-            className="inline-flex items-center gap-2 self-start text-sm font-medium text-teal-800 hover:text-teal-900"
-          >
-            <Ticket className="size-4" aria-hidden />
-            Tenho um cupom de desconto
-          </button>
-        ) : cupom ? (
-          <div
-            className="flex flex-col gap-3 rounded-xl border-2 border-teal-700 bg-teal-50 p-4 sm:flex-row sm:items-center sm:justify-between"
-            role="status"
-          >
-            <div className="flex items-center gap-3">
-              <span className="flex size-10 flex-none items-center justify-center rounded-full bg-teal-700 text-white">
-                <Ticket className="size-5" aria-hidden />
-              </span>
-              <p className="flex flex-col">
-                <span className="font-semibold text-teal-900">Cupom {cupom.codigo} aplicado</span>
-                <span className="text-sm text-teal-900">{descricaoDesconto(cupom.desconto)}. Os valores acima já estão com o desconto.</span>
-              </p>
-            </div>
-            <button type="button" onClick={removerCupom} className="btn btn-outline btn-sm self-start sm:self-auto">
-              Remover
-            </button>
-          </div>
-        ) : (
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Cupom de desconto
-            <span className="flex flex-col gap-2 sm:flex-row">
-              <input
-                value={cupomTexto}
-                onChange={(e) => {
-                  setCupomTexto(e.target.value);
-                  if (erroCupom) setErroCupom(null);
-                }}
-                onKeyDown={(e) => {
-                  // Enter aplica o cupom, em vez de enviar a assinatura.
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    if (cupomTexto.trim()) aplicarCupom(cupomTexto);
-                  }
-                }}
-                maxLength={30}
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                placeholder="Ex.: BLACK10"
-                aria-invalid={Boolean(erroDoCupom)}
-                className="input uppercase sm:flex-1"
-              />
-              <button
-                type="button"
-                disabled={conferindo || !cupomTexto.trim()}
-                aria-busy={conferindo}
-                onClick={() => aplicarCupom(cupomTexto)}
-                className="btn btn-outline"
-              >
-                {conferindo && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                {conferindo ? "Conferindo..." : "Aplicar"}
-              </button>
-            </span>
-            {erroDoCupom && (
-              <span className="text-xs font-normal text-red-600" role="alert">
-                {erroDoCupom}
-              </span>
-            )}
-          </label>
-        )}
       </fieldset>
 
       <section className="card flex flex-col gap-4 sm:p-6">
