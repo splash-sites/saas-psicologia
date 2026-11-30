@@ -8,7 +8,7 @@ import { usuarioAtual } from "@/lib/auth/usuario";
 import { createAdminClient, adminDisponivel } from "@/lib/supabase/admin";
 import { validarCpfCnpj } from "@/lib/assinatura/cpfCnpj";
 import {
-  criarClienteAsaas,
+  clienteAsaasParaAssinar,
   criarAssinaturaAsaas,
   cancelarAssinaturaAsaas,
   atualizarValorAssinatura,
@@ -114,7 +114,7 @@ export async function configurarAssinatura(
 
   const { data: atual } = await supabase
     .from("assinaturas")
-    .select("trial_fim, asaas_subscription_id, status")
+    .select("trial_fim, asaas_subscription_id, asaas_customer_id, status")
     .eq("psicologa_id", user.id)
     .maybeSingle();
   if (!atual) return { error: "Assinatura não encontrada." };
@@ -155,7 +155,8 @@ export async function configurarAssinatura(
   let assinaturaId: string | null = null;
 
   try {
-    const cliente = await criarClienteAsaas({
+    // Reaproveita o cliente de uma assinatura anterior (sem duplicar no Asaas).
+    const cliente = await clienteAsaasParaAssinar(atual.asaas_customer_id, {
       nome: psicologa?.nome ?? user.email ?? "Psicólogo",
       email: psicologa?.email ?? user.email ?? "",
       cpfCnpj: validado.digitos,

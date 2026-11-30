@@ -8,6 +8,7 @@ import {
   primeiraCobrancaDaAssinatura,
   buscarCobranca,
   assinaturaRemovidaNoAsaas,
+  clienteAsaasParaAssinar,
 } from "@/lib/asaas/client";
 
 const originais = { modo: process.env.ASAAS_MODE, chave: process.env.ASAAS_API_KEY };
@@ -126,5 +127,50 @@ describe("assinaturaRemovidaNoAsaas", () => {
   it("em modo simulado não chama a API", async () => {
     process.env.ASAAS_MODE = "mock";
     expect(await assinaturaRemovidaNoAsaas("sub_1")).toBeNull();
+  });
+});
+
+describe("clienteAsaasParaAssinar (reaproveita o cliente, 2026-11-30)", () => {
+  const dados = { nome: "Ana", email: "ana@x.com", cpfCnpj: "111.444.777-35" };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sem cliente anterior: cria", async () => {
+    process.env.ASAAS_API_KEY = "chave-teste";
+    const f = vi.fn(async () => new Response(JSON.stringify({ id: "cus_novo" })));
+    vi.stubGlobal("fetch", f);
+    expect((await clienteAsaasParaAssinar(null, dados)).id).toBe("cus_novo");
+    expect((f.mock.calls[0] as unknown as [string])[0]).toMatch(/\/customers$/);
+  });
+
+  it("com cliente anterior: atualiza o mesmo, sem criar outro", async () => {
+    process.env.ASAAS_API_KEY = "chave-teste";
+    const f = vi.fn(async () => new Response(JSON.stringify({ id: "cus_antigo" })));
+    vi.stubGlobal("fetch", f);
+    expect((await clienteAsaasParaAssinar("cus_antigo", dados)).id).toBe("cus_antigo");
+    const urls = f.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(urls).toHaveLength(2);
+    expect(urls.every((u) => u.endsWith("/customers/cus_antigo"))).toBe(true);
+    const corpo = JSON.parse(String((f.mock.calls[1] as unknown as [string, RequestInit])[1].body));
+    expect(corpo).toMatchObject({ cpfCnpj: "11144477735", notificationDisabled: true });
+  });
+
+  it("cliente removido (404 ou deleted): cria um novo", async () => {
+    process.env.ASAAS_API_KEY = "chave-teste";
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (n++ === 0 ? new Response("nao", { status: 404 }) : new Response(JSON.stringify({ id: "cus_novo" })))));
+    expect((await clienteAsaasParaAssinar("cus_sumiu", dados)).id).toBe("cus_novo");
+    n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (n++ === 0 ? new Response(JSON.stringify({ id: "cus_x", deleted: true })) : new Response(JSON.stringify({ id: "cus_novo2" })))));
+    expect((await clienteAsaasParaAssinar("cus_x", dados)).id).toBe("cus_novo2");
+  });
+
+  it("API fora do ar: erro sobe (não cria duplicado)", async () => {
+    process.env.ASAAS_API_KEY = "chave-teste";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("erro", { status: 500 })));
+    await expect(clienteAsaasParaAssinar("cus_antigo", dados)).rejects.toThrow();
+  });
+
+  it("simulado: devolve o mesmo id", async () => {
+    expect((await clienteAsaasParaAssinar("mock_cus_1", dados)).id).toBe("mock_cus_1");
   });
 });

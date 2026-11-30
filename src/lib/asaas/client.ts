@@ -79,6 +79,38 @@ export async function criarClienteAsaas(dados: {
   });
 }
 
+/**
+ * Cliente do Asaas para assinar (2026-11-30): reaproveita o que a conta já
+ * tem (assinatura cancelada, troca de plano antes de pagar) em vez de criar
+ * outro, e atualiza nome, e-mail e documento nele. Cliente removido no Asaas
+ * (404 ou `deleted`) ou de outro ambiente (id do sandbox em produção): cria
+ * um novo. Outro erro da API sobe (a tela pede para tentar de novo).
+ */
+export async function clienteAsaasParaAssinar(
+  existenteId: string | null | undefined,
+  dados: { nome: string; email: string; cpfCnpj: string },
+): Promise<ClienteAsaas> {
+  if (!existenteId) return criarClienteAsaas(dados);
+  if (asaasModo() === "mock") return { id: existenteId };
+  try {
+    const atual = await chamar<{ id: string; deleted?: boolean }>(`/customers/${encodeURIComponent(existenteId)}`);
+    if (atual.deleted) return criarClienteAsaas(dados);
+  } catch (e) {
+    if (e instanceof AsaasErro && (e.status === 404 || e.status === 400)) return criarClienteAsaas(dados);
+    throw e;
+  }
+  // Na API do Asaas, atualizar cliente é POST /customers/{id}.
+  return chamar<ClienteAsaas>(`/customers/${encodeURIComponent(existenteId)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      name: dados.nome,
+      email: dados.email,
+      cpfCnpj: dados.cpfCnpj.replace(/\D/g, ""),
+      notificationDisabled: true,
+    }),
+  });
+}
+
 export type AssinaturaAsaas = { id: string };
 
 export async function criarAssinaturaAsaas(dados: {
