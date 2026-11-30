@@ -22,7 +22,6 @@ import {
 } from "@/lib/assinatura/tela";
 import { asaasConfigurada, asaasModo } from "@/lib/asaas/client";
 import { ConfigurarAssinaturaForm } from "./ConfigurarAssinaturaForm";
-import { CupomForm } from "./CupomForm";
 import { createClient } from "@/lib/supabase/server";
 import { VerificarPagamentoButton } from "./VerificarPagamentoButton";
 import { AtualizarAoPagar } from "./AtualizarAoPagar";
@@ -79,8 +78,8 @@ export default async function AssinaturaPage({
   const antes = estado === "teste" || estado === "encerrado";
   const chip = CHIP[estado];
 
-  // Cupom já usado (só importa antes de assinar: muda a barra do teste e
-  // esconde o campo "Tenho um cupom" — um por conta).
+  // Cupom de dias já usado (só importa antes de assinar: muda a barra do
+  // teste). O campo de cupom é um só, no formulário do plano (2026-11-30).
   let resgate: ResgateCupom | null = null;
   if (antes) {
     const supabase = await createClient();
@@ -146,7 +145,6 @@ export default async function AssinaturaPage({
       {antes ? (
         <>
           <CartaoTeste assinatura={assinatura} encerrado={estado === "encerrado"} hoje={hoje} resgate={resgate} />
-          {!resgate && <CupomForm />}
         </>
       ) : (
         <PainelStatus

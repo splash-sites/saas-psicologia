@@ -408,8 +408,20 @@ export async function usarCupom(_prev: CupomState, formData: FormData): Promise<
   return mensagemCupom(String(status), codigo, trialFim);
 }
 
+/**
+ * Campo único de cupom da Assinatura (2026-11-30): código de dias grátis
+ * aplicado ali mesmo (resgatar_cupom, mesmas regras de usarCupom).
+ */
+export async function resgatarCupomDias(codigoDigitado: string): Promise<CupomState> {
+  const formData = new FormData();
+  formData.set("cupom", String(codigoDigitado ?? ""));
+  return usarCupom({}, formData);
+}
+
 export type PreviaCupomDesconto =
   | { tipo: "ok"; codigo: string; desconto: Desconto }
+  // Cupom de dias grátis: o campo único da tela usa resgatarCupomDias.
+  | { tipo: "dias"; codigo: string }
   | { tipo: "erro"; texto: string };
 
 /**
@@ -429,6 +441,7 @@ export async function conferirCupomDesconto(codigoDigitado: string): Promise<Pre
   const { data, error } = await supabase.rpc("consultar_cupom_desconto", { p_codigo: codigo });
   if (error) return { tipo: "erro", texto: "Não foi possível conferir o cupom agora. Tente de novo em instantes." };
   const r = data as { status: string; desconto_tipo?: string; desconto_valor?: number; desconto_meses?: number | null };
+  if (r.status === "cupom_de_dias") return { tipo: "dias", codigo };
   if (r.status !== "ok" || !r.desconto_tipo) return { tipo: "erro", texto: mensagemCupomDesconto(r.status, codigo) };
   return {
     tipo: "ok",

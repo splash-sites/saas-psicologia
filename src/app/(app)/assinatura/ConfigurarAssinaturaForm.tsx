@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Check, Loader2, Ticket } from "lucide-react";
-import { configurarAssinatura, conferirCupomDesconto, type FormState } from "./actions";
+import { useRouter } from "next/navigation";
+import { configurarAssinatura, conferirCupomDesconto, resgatarCupomDias, type FormState } from "./actions";
 import { useValidacao } from "@/lib/form/validacao";
 import { ASSINATURA_PLANO, PLANOS, PRECO_MENSAL, type AssinaturaPlano } from "@/lib/assinatura/types";
 import { mascararCpfCnpj, validarCpfCnpj } from "@/lib/assinatura/cpfCnpj";
@@ -71,12 +72,29 @@ export function ConfigurarAssinaturaForm({
   const [cupomTexto, setCupomTexto] = useState(cupomInicial ?? "");
   const [cupom, setCupom] = useState<{ codigo: string; desconto: Desconto } | null>(null);
   const [erroCupom, setErroCupom] = useState<string | null>(null);
+  // Cupom de dias grátis aplicado no mesmo campo: mensagem de sucesso.
+  const [okDias, setOkDias] = useState<string | null>(null);
   const [conferindo, startConferir] = useTransition();
+  const router = useRouter();
 
+  // Campo único (2026-11-30): desconto mostra o preço dos três planos; dias
+  // grátis estende o teste na hora.
   function aplicarCupom(texto: string) {
     setErroCupom(null);
+    setOkDias(null);
     startConferir(async () => {
       const r = await conferirCupomDesconto(texto);
+      if (r.tipo === "dias") {
+        const d = await resgatarCupomDias(r.codigo);
+        if (d.tipo === "sucesso") {
+          setCupomTexto("");
+          setOkDias(d.texto ?? "Cupom aplicado.");
+          router.refresh();
+        } else {
+          setErroCupom(d.texto ?? "Não foi possível usar o cupom.");
+        }
+        return;
+      }
       if (r.tipo === "ok") {
         setCupom({ codigo: r.codigo, desconto: r.desconto });
         setCupomTexto(r.codigo);
@@ -158,7 +176,7 @@ export function ConfigurarAssinaturaForm({
             className="inline-flex items-center gap-2 self-start text-sm font-medium text-teal-800 hover:text-teal-900"
           >
             <Ticket className="size-4" aria-hidden />
-            Tem um cupom de desconto? Aplique antes de escolher o plano
+            Tem um cupom? Aplique antes de escolher o plano
           </button>
         ) : cupom ? (
           <div
@@ -180,8 +198,10 @@ export function ConfigurarAssinaturaForm({
           </div>
         ) : (
           <label className="flex flex-col gap-1 text-sm font-medium">
-            Cupom de desconto
-            <span className="text-xs font-normal text-slate-500">Aplique para ver o preço de cada plano com o desconto.</span>
+            Cupom
+            <span className="text-xs font-normal text-slate-500">
+              Cupom de desconto mostra o preço de cada plano com ele; cupom de dias grátis estende o seu teste.
+            </span>
             <span className="flex flex-col gap-2 sm:flex-row">
               <input
                 value={cupomTexto}
@@ -200,7 +220,7 @@ export function ConfigurarAssinaturaForm({
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                placeholder="Ex.: BLACK10"
+                placeholder="Ex.: BLACK10 ou PSICO30"
                 aria-invalid={Boolean(erroDoCupom)}
                 className="input uppercase sm:flex-1"
               />
@@ -218,6 +238,11 @@ export function ConfigurarAssinaturaForm({
             {erroDoCupom && (
               <span className="text-xs font-normal text-red-600" role="alert">
                 {erroDoCupom}
+              </span>
+            )}
+            {okDias && (
+              <span className="alert alert-success mt-1 font-normal" role="status">
+                {okDias}
               </span>
             )}
           </label>

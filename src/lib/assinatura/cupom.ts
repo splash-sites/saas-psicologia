@@ -95,7 +95,7 @@ export function mensagemCupomDesconto(status: string, codigo: string): string {
     case "ja_assinou":
       return "Você já tem uma assinatura em andamento.";
     case "cupom_de_dias":
-      return `O cupom ${codigo} dá dias grátis de teste, não desconto. Ele vale antes de assinar, em "Tenho um cupom".`;
+      return `O cupom ${codigo} dá dias grátis de teste, não desconto. Ele só vale para quem ainda não assinou.`;
     case "em_andamento":
       return "Sua assinatura está sendo preparada. Aguarde alguns instantes e atualize a página.";
     case "muitas_tentativas":

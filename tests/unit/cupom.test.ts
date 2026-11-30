@@ -42,7 +42,7 @@ describe("cupom: código e mensagens", () => {
     for (const s of STATUS_CUPOM_DESCONTO.filter((s) => s !== "ok")) {
       expect(mensagemCupomDesconto(s, "BLACK10").length).toBeGreaterThan(10);
     }
-    expect(mensagemCupomDesconto("cupom_de_dias", "PSICO30")).toContain("Tenho um cupom");
+    expect(mensagemCupomDesconto("cupom_de_dias", "PSICO30")).toContain("dias grátis");
     expect(linkAssinarComCupom("BLACK10")).toBe("/assinatura?cupom=BLACK10#assinar");
   });
 });
