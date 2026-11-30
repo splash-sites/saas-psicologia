@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
 import {
   adminClient,
   anonClient,
@@ -259,5 +260,37 @@ describe.skipIf(!hasLocalSupabase || !hasAdmin)("Banco: cupons de desconto", () 
     const a = await contaNova("apagar");
     await assinarCom(a, codigo);
     expect((await adminClient().from("cupons").delete().eq("codigo", codigo)).error?.code).toBe("23503");
+  });
+
+  it("cancelada sem pagamento devolve o cupom; com pagamento, não (2026-11-30)", async () => {
+    const admin = adminClient();
+    const codigo = await criarDesconto({ limite_usos: 1 });
+
+    // Assinou o semestral com o cupom e cancelou sem pagar.
+    const a = await contaNova("libera");
+    const sub = await assinarCom(a, codigo);
+    const b = await contaNova("libera-b");
+    expect((await b.cliente.rpc("reservar_cupom_desconto", { p_codigo: codigo })).data.status).toBe("esgotado");
+    await admin.from("assinaturas").update({ status: "cancelada" }).eq("psicologa_id", a.id);
+    expect(await liberarCupomSemPagamento(admin, sub, { consultarAsaas: false })).toBe(true);
+
+    // Volta a valer para ela (trimestral) e a vaga do limite volta.
+    const denovo = await a.cliente.rpc("reservar_cupom_desconto", { p_codigo: codigo });
+    expect(denovo.data.status).toBe("ok");
+    await admin.from("cupom_descontos").delete().eq("id", denovo.data.reserva_id);
+
+    // Com pagamento confirmado registrado pelo webhook: o cupom continua usado.
+    const c = await contaNova("pagou");
+    const subPaga = await assinarCom(c, codigo);
+    await admin.from("assinatura_eventos").insert({
+      psicologa_id: c.id,
+      chave_idempotencia: `teste_${subPaga}`,
+      tipo_evento: "PAYMENT_RECEIVED",
+      payload: { event: "PAYMENT_RECEIVED", payment: { id: `pay_${subPaga}`, subscription: subPaga, status: "RECEIVED" } },
+    });
+    expect(await liberarCupomSemPagamento(admin, subPaga, { consultarAsaas: false })).toBe(false);
+    expect(await liberarCupomSemPagamento(admin, subPaga, { consultarAsaas: false, jaPagou: true })).toBe(false);
+    const { data: ficou } = await admin.from("cupom_descontos").select("id").eq("asaas_subscription_id", subPaga);
+    expect(ficou).toHaveLength(1);
   });
 });

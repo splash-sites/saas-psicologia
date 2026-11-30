@@ -161,6 +161,19 @@ export async function primeiraCobrancaDaAssinatura(
   return r.data[0] ?? null;
 }
 
+/** Cobranças da assinatura (até 100); null se a API não respondeu. */
+export async function cobrancasDaAssinatura(subscriptionId: string): Promise<CobrancaAsaas[] | null> {
+  if (asaasModo() === "mock") return [];
+  try {
+    const r = await chamar<{ data: CobrancaAsaas[] }>(
+      `/payments?subscription=${encodeURIComponent(subscriptionId)}&limit=100`,
+    );
+    return r.data;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A assinatura foi mesmo removida no Asaas? true/false pela API (404 conta
  * como removida); null se a API não respondeu — aí não dá para confirmar.

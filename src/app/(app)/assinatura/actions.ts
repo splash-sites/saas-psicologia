@@ -26,6 +26,7 @@ import {
   normalizarCupom,
 } from "@/lib/assinatura/cupom";
 import { descontoDaLinha, primeiraCobranca, type Desconto } from "@/lib/assinatura/desconto";
+import { assinaturaTevePagamento, liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
 
 export type FormState = {
@@ -245,9 +246,19 @@ export async function cancelarAssinatura(): Promise<void> {
 
   const { data: atual } = await supabase
     .from("assinaturas")
-    .select("asaas_subscription_id")
+    .select("asaas_subscription_id, status")
     .eq("psicologa_id", user.id)
     .maybeSingle();
+
+  // Cupom de desconto de uma assinatura que nunca teve pagamento volta a ficar
+  // livre (src/lib/assinatura/liberarCupom.ts). Confere ANTES de cancelar: com
+  // a assinatura removida, o Asaas apaga as cobranças em aberto.
+  const sub = atual?.asaas_subscription_id ?? null;
+  const pagou =
+    !sub || !adminDisponivel()
+      ? true
+      : atual?.status === "ativa" ||
+        (await assinaturaTevePagamento(createAdminClient(), sub, { consultarAsaas: true }));
 
   if (atual?.asaas_subscription_id) {
     try {
@@ -264,6 +275,7 @@ export async function cancelarAssinatura(): Promise<void> {
       .from("assinaturas")
       .update({ status: "cancelada", invoice_url_atual: null })
       .eq("psicologa_id", user.id);
+    if (sub && !pagou) await liberarCupomSemPagamento(admin, sub, { consultarAsaas: false });
   }
 
   revalidatePath("/assinatura");

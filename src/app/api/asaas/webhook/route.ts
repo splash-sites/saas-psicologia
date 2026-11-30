@@ -14,6 +14,7 @@ import {
 } from "@/lib/asaas/webhook";
 import { PLANOS, type AssinaturaPlano } from "@/lib/assinatura/types";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
+import { liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
 
 const LIMITE_EVENTOS_POR_MINUTO = 120;
 
@@ -229,7 +230,7 @@ async function assinaturaRemovida(
 
   const { data: assinatura } = await admin
     .from("assinaturas")
-    .select("psicologa_id")
+    .select("psicologa_id, status")
     .eq("asaas_subscription_id", id)
     .maybeSingle();
 
@@ -259,6 +260,8 @@ async function assinaturaRemovida(
       .update({ status: "cancelada", invoice_url_atual: null })
       .eq("psicologa_id", assinatura.psicologa_id)
       .neq("status", "cancelada");
+    // Removida sem nenhum pagamento: o cupom de desconto volta a ficar livre.
+    await liberarCupomSemPagamento(admin, id, { consultarAsaas: false, jaPagou: assinatura.status === "ativa" });
   }
   return NextResponse.json({ ok: true });
 }
