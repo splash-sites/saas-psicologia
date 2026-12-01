@@ -1,0 +1,48 @@
+import { describe, it, expect } from "vitest";
+import { situacaoDasCobrancas } from "@/lib/assinatura/cobrancaAtual";
+import type { CobrancaAsaas } from "@/lib/asaas/client";
+
+const c = (dueDate: string, status: string, id = dueDate): CobrancaAsaas => ({
+  id,
+  status,
+  value: 49.9,
+  subscription: "sub_1",
+  invoiceUrl: `https://asaas/${id}`,
+  dueDate,
+  billingType: "UNDEFINED",
+});
+
+// Caso real de 2026-12-01: a de 28/11 vencida e a de 28/12 já criada.
+describe("cobrança atual = a mais antiga em aberto", () => {
+  it("vencida de novembro fica na frente da de dezembro já criada", () => {
+    const s = situacaoDasCobrancas([c("2026-12-28", "PENDING"), c("2026-11-28", "OVERDUE"), c("2026-10-28", "RECEIVED")], "2026-12-01");
+    expect(s.emAberto?.dueDate).toBe("2026-11-28");
+    expect(s.temVencida).toBe(true);
+    expect(s.periodoPago).toBe(false);
+  });
+
+  it("antes de vencer, a de novembro continua a atual mesmo com a de dezembro criada", () => {
+    const s = situacaoDasCobrancas([c("2026-11-28", "PENDING"), c("2026-12-28", "PENDING"), c("2026-10-28", "RECEIVED")], "2026-11-20");
+    expect(s.emAberto?.dueDate).toBe("2026-11-28");
+    expect(s.temVencida).toBe(false);
+    // Período atual (outubro) pago.
+    expect(s.periodoPago).toBe(true);
+  });
+
+  it("paga a de novembro: a de dezembro vira a atual e o período está pago", () => {
+    const s = situacaoDasCobrancas([c("2026-11-28", "RECEIVED"), c("2026-12-28", "PENDING")], "2026-12-01");
+    expect(s.emAberto?.dueDate).toBe("2026-12-28");
+    expect(s.periodoPago).toBe(true);
+  });
+
+  it("cobrança antiga paga não libera quem tem a atual vencida; estornada não conta como paga", () => {
+    expect(situacaoDasCobrancas([c("2026-10-28", "RECEIVED"), c("2026-11-28", "OVERDUE")], "2026-12-01").periodoPago).toBe(false);
+    expect(situacaoDasCobrancas([c("2026-11-28", "REFUNDED")], "2026-12-01").periodoPago).toBe(false);
+  });
+
+  it("primeira cobrança ainda no futuro (teste grátis): paga adiantado conta; nada em aberto", () => {
+    expect(situacaoDasCobrancas([c("2026-12-10", "CONFIRMED")], "2026-12-01")).toMatchObject({ emAberto: null, periodoPago: true, temVencida: false });
+    expect(situacaoDasCobrancas([c("2026-12-10", "PENDING")], "2026-12-01").periodoPago).toBe(false);
+    expect(situacaoDasCobrancas([], "2026-12-01")).toMatchObject({ emAberto: null, periodoPago: false });
+  });
+});

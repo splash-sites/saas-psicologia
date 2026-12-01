@@ -15,6 +15,7 @@ import {
 import { PLANOS, type AssinaturaPlano } from "@/lib/assinatura/types";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
 import { liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
+import { atualizarCobrancaAtual } from "@/lib/assinatura/cobrancaAtual";
 
 const LIMITE_EVENTOS_POR_MINUTO = 120;
 
@@ -140,6 +141,8 @@ export async function POST(request: Request) {
         .eq("psicologa_id", assinatura.psicologa_id)
         .eq("invoice_url_atual", linkPago);
     }
+    // A próxima em aberto (já criada pelo Asaas) vira a cobrança atual.
+    if (modo !== "mock") await atualizarCobrancaAtual(admin, assinatura.psicologa_id, pagamento.subscription ?? "");
   } else if (classe === "cobranca_em_aberto" && (modo === "mock" || statusReal === "PENDING")) {
     // Link, vencimento e valor vêm da API (mock: do corpo), nunca só do corpo.
     const link = modo === "mock" ? pagamento.invoiceUrl : cobranca?.invoiceUrl;
@@ -170,7 +173,11 @@ export async function POST(request: Request) {
       }
     }
 
-    if (link && vencimento) {
+    // Cobrança atual = a mais antiga em aberto (a nova de dezembro não passa
+    // na frente da de novembro). Simulado, ou API fora do ar: esta cobrança.
+    const atualizada =
+      modo !== "mock" && (await atualizarCobrancaAtual(admin, assinatura.psicologa_id, pagamento.subscription ?? ""));
+    if (!atualizada && link && vencimento) {
       await admin
         .from("assinaturas")
         .update({ invoice_url_atual: link, proximo_vencimento: vencimento, valor_fatura_atual: valorFatura ?? null })
@@ -203,14 +210,20 @@ export async function POST(request: Request) {
       }
     }
   } else if (classe === "atraso" && (modo === "mock" || statusReal === "OVERDUE")) {
-    await admin
-      .from("assinaturas")
-      .update({
-        status: "atrasada",
-        invoice_url_atual: pagamento.invoiceUrl ?? null,
-        valor_fatura_atual: (modo === "mock" ? pagamento.value : cobranca?.value) ?? null,
-      })
-      .eq("psicologa_id", assinatura.psicologa_id);
+    await admin.from("assinaturas").update({ status: "atrasada" }).eq("psicologa_id", assinatura.psicologa_id);
+    // Link, valor e "Venceu em" da vencida mais antiga (não da próxima).
+    const atualizada =
+      modo !== "mock" && (await atualizarCobrancaAtual(admin, assinatura.psicologa_id, pagamento.subscription ?? ""));
+    if (!atualizada) {
+      await admin
+        .from("assinaturas")
+        .update({
+          invoice_url_atual: pagamento.invoiceUrl ?? null,
+          valor_fatura_atual: (modo === "mock" ? pagamento.value : cobranca?.value) ?? null,
+          ...(modo === "mock" ? {} : cobranca?.dueDate ? { proximo_vencimento: cobranca.dueDate } : {}),
+        })
+        .eq("psicologa_id", assinatura.psicologa_id);
+    }
   }
 
   return NextResponse.json({ ok: true });

@@ -27,6 +27,7 @@ import {
 } from "@/lib/assinatura/cupom";
 import { descontoDaLinha, primeiraCobranca, type Desconto } from "@/lib/assinatura/desconto";
 import { assinaturaTevePagamento, liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
+import { atualizarCobrancaAtual } from "@/lib/assinatura/cobrancaAtual";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
 
 export type FormState = {
@@ -305,44 +306,31 @@ export async function verificarPagamentoAgora(): Promise<{
     };
   }
 
-  // Falha de rede/API lança — vira a mesma mensagem de "tente de novo" em vez
-  // de derrubar a tela.
-  const cobranca = await primeiraCobrancaDaAssinatura(atual.asaas_subscription_id).catch(
-    () => null,
-  );
-  if (!cobranca) {
+  if (!adminDisponivel()) {
+    return { ok: false, mensagem: "Não conseguimos consultar o Asaas agora. Tente de novo em instantes." };
+  }
+  // Olha todas as cobranças da assinatura (antes: só a primeira da lista, que
+  // podia ser uma antiga já paga e liberar uma conta com outra vencida). Já
+  // grava a cobrança atual (a mais antiga em aberto).
+  const admin = createAdminClient();
+  const situacao = await atualizarCobrancaAtual(admin, user.id, atual.asaas_subscription_id).catch(() => null);
+  if (!situacao) {
     return {
       ok: false,
       mensagem: "Não conseguimos consultar o Asaas agora. Tente de novo em instantes.",
     };
   }
-
-  const pago = cobranca.status === "RECEIVED" || cobranca.status === "CONFIRMED";
-  if (!pago) {
-    // Aproveita a consulta pra preencher o link, caso ele não tivesse vindo
-    // na hora de configurar (o Asaas às vezes demora a indexar a cobrança).
-    if (cobranca.invoiceUrl && adminDisponivel()) {
-      await createAdminClient()
-        .from("assinaturas")
-        .update({ invoice_url_atual: cobranca.invoiceUrl, valor_fatura_atual: cobranca.value })
-        .eq("psicologa_id", user.id);
-      revalidatePath("/assinatura");
-    }
+  revalidatePath("/assinatura");
+  if (!situacao.periodoPago || situacao.temVencida) {
     return {
       ok: false,
       mensagem: "Ainda não identificamos o pagamento. Aguarde alguns minutos após pagar.",
     };
   }
-  if (!adminDisponivel()) {
-    return { ok: false, mensagem: "Pagamento confirmado, mas não conseguimos atualizar sua assinatura agora. Tente de novo em instantes." };
-  }
 
-  const admin = createAdminClient();
-  await admin
-    .from("assinaturas")
-    .update({ status: "ativa", invoice_url_atual: null })
-    .eq("psicologa_id", user.id);
-  revalidatePath("/assinatura");
+  // Cancelada continua cancelada (pagou antes de cancelar não reabre).
+  await admin.from("assinaturas").update({ status: "ativa" }).eq("psicologa_id", user.id).neq("status", "cancelada");
+  revalidatePath("/", "layout");
   return { ok: true, mensagem: "Pagamento confirmado! Acesso liberado." };
 }
 
