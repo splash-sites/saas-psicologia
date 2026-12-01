@@ -46,3 +46,18 @@ describe("cobrança atual = a mais antiga em aberto", () => {
     expect(situacaoDasCobrancas([], "2026-12-01")).toMatchObject({ emAberto: null, periodoPago: false });
   });
 });
+
+describe("cancelamento automático no 2º atraso (2026-12-01)", () => {
+  it("uma vencida: só atrasada; duas vencidas: cancela", async () => {
+    const { deveCancelarPorAtraso } = await import("@/lib/assinatura/cobrancaAtual");
+    const uma = situacaoDasCobrancas([c("2026-11-28", "OVERDUE"), c("2026-12-28", "PENDING")], "2026-12-01");
+    expect(uma.vencidas).toBe(1);
+    expect(deveCancelarPorAtraso(uma)).toBe(false);
+    const duas = situacaoDasCobrancas([c("2026-11-28", "OVERDUE"), c("2026-12-28", "OVERDUE"), c("2027-01-28", "PENDING")], "2026-12-29");
+    expect(duas.vencidas).toBe(2);
+    expect(deveCancelarPorAtraso(duas)).toBe(true);
+    // Pagou a de novembro e depois a de dezembro venceu: uma só, não cancela.
+    const pagouUma = situacaoDasCobrancas([c("2026-11-28", "RECEIVED"), c("2026-12-28", "OVERDUE")], "2026-12-29");
+    expect(deveCancelarPorAtraso(pagouUma)).toBe(false);
+  });
+});

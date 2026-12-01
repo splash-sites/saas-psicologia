@@ -16,6 +16,8 @@ export type SituacaoCobrancas = {
   emAberto: CobrancaAsaas | null;
   /** Alguma cobrança vencida e não paga. */
   temVencida: boolean;
+  /** Quantas cobranças vencidas e não pagas. */
+  vencidas: number;
   /**
    * O período atual está pago: a cobrança mais recente que já venceu (ou, se
    * nenhuma venceu ainda, a primeira — paga adiantado) foi recebida.
@@ -26,10 +28,11 @@ export type SituacaoCobrancas = {
 export function situacaoDasCobrancas(lista: CobrancaAsaas[], hoje: string): SituacaoCobrancas {
   const porData = [...lista].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const emAberto = porData.find((c) => EM_ABERTO.has(c.status)) ?? null;
-  const temVencida = porData.some((c) => c.status === "OVERDUE");
-  const vencidas = porData.filter((c) => c.dueDate <= hoje);
-  const referencia = vencidas.length ? vencidas[vencidas.length - 1] : porData[0];
-  return { emAberto, temVencida, periodoPago: Boolean(referencia && PAGA.has(referencia.status)) };
+  const vencidas = porData.filter((c) => c.status === "OVERDUE").length;
+  const temVencida = vencidas > 0;
+  const jaVenceram = porData.filter((c) => c.dueDate <= hoje);
+  const referencia = jaVenceram.length ? jaVenceram[jaVenceram.length - 1] : porData[0];
+  return { emAberto, temVencida, vencidas, periodoPago: Boolean(referencia && PAGA.has(referencia.status)) };
 }
 
 /**
@@ -60,4 +63,16 @@ export async function atualizarCobrancaAtual(
     .eq("psicologa_id", psicologaId)
     .eq("asaas_subscription_id", subscriptionId);
   return s;
+}
+
+/**
+ * Cancelamento automático no 2º atraso (2026-12-01, decisão do usuário): com
+ * duas cobranças vencidas, a assinatura é cancelada no Asaas (que apaga as em
+ * aberto e para de gerar cobranças). A conta segue em somente leitura e, para
+ * voltar, assina de novo pagando só dali em diante — nada de acumular meses.
+ */
+export const VENCIDAS_PARA_CANCELAR = 2;
+
+export function deveCancelarPorAtraso(s: Pick<SituacaoCobrancas, "vencidas">): boolean {
+  return s.vencidas >= VENCIDAS_PARA_CANCELAR;
 }

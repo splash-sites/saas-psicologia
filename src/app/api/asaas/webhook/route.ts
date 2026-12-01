@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient, adminDisponivel } from "@/lib/supabase/admin";
-import { buscarCobranca, asaasModo, assinaturaRemovidaNoAsaas } from "@/lib/asaas/client";
+import { buscarCobranca, asaasModo, assinaturaRemovidaNoAsaas, cancelarAssinaturaAsaas } from "@/lib/asaas/client";
 import {
   tokenValido,
   chaveIdempotencia,
@@ -15,7 +15,7 @@ import {
 import { PLANOS, type AssinaturaPlano } from "@/lib/assinatura/types";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
 import { liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
-import { atualizarCobrancaAtual } from "@/lib/assinatura/cobrancaAtual";
+import { atualizarCobrancaAtual, deveCancelarPorAtraso } from "@/lib/assinatura/cobrancaAtual";
 
 const LIMITE_EVENTOS_POR_MINUTO = 120;
 
@@ -214,6 +214,20 @@ export async function POST(request: Request) {
     // Link, valor e "Venceu em" da vencida mais antiga (não da próxima).
     const atualizada =
       modo !== "mock" && (await atualizarCobrancaAtual(admin, assinatura.psicologa_id, pagamento.subscription ?? ""));
+    if (atualizada && deveCancelarPorAtraso(atualizada)) {
+      // 2º atraso: cancela a assinatura no Asaas (apaga as cobranças em aberto
+      // e para de gerar novas). proximo_vencimento já é o da vencida mais
+      // antiga (no passado): cancelada sem período pago = somente leitura.
+      try {
+        await cancelarAssinaturaAsaas(pagamento.subscription ?? "");
+        await admin
+          .from("assinaturas")
+          .update({ status: "cancelada", invoice_url_atual: null, valor_fatura_atual: null })
+          .eq("psicologa_id", assinatura.psicologa_id);
+      } catch {
+        // Asaas fora do ar: fica atrasada; a próxima cobrança vencida tenta de novo.
+      }
+    }
     if (!atualizada) {
       await admin
         .from("assinaturas")

@@ -333,7 +333,7 @@ function PainelStatus({
       bolinha: "bg-red-600 text-white",
       titulo: "Seu pagamento está atrasado",
       texto:
-        "Seus dados continuam aqui e você ainda pode consultar tudo. Para voltar a criar e editar, é só pagar a cobrança em aberto.",
+        "Seus dados continuam aqui e você ainda pode consultar tudo. Para voltar a criar e editar, é só pagar a cobrança em aberto. Se a próxima cobrança também vencer, a assinatura é cancelada sozinha, sem acumular meses; para voltar, é só assinar de novo.",
     },
     cancelada: {
       icone: PauseCircle,
