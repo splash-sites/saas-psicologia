@@ -4,6 +4,7 @@ import { NavLinks } from "./NavLinks";
 import { MobileNav } from "./MobileNav";
 import { ModoPrivado } from "./ModoPrivado";
 import { Logo } from "./Logo";
+import { ForaDaAssinatura } from "./ForaDaAssinatura";
 import { signOut } from "@/app/(app)/dashboard/actions";
 
 // Casca das telas autenticadas: barra lateral fixa no desktop (md+) e barra
@@ -43,7 +44,7 @@ export function AppShell({
       <MobileNav email={email} />
 
       <main className="min-w-0 flex-1">
-        {banner}
+        {banner && <ForaDaAssinatura>{banner}</ForaDaAssinatura>}
         <div className="mx-auto w-full max-w-6xl p-4 sm:p-6 lg:p-8">
           {children}
         </div>
