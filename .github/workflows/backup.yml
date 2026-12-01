@@ -1,0 +1,50 @@
+# Backup diário (banco + documentos) cifrado no Cloudflare R2.
+# Detalhes, chaves e restauração: scripts/backup/LEIA-ME.md.
+#
+# O repositório é público, então os logs também: o script não imprime dado
+# nem contagem, e as chaves ficam nos secrets (o GitHub as esconde no log).
+# O arquivo vai cifrado direto para o R2 — nunca como artifact do Actions.
+name: Backup
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # 03:00 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    # Forks não têm os secrets; o backup só roda no repositório original.
+    if: github.repository == 'splash-sites/saas-psicologia'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ferramentas (pg_dump 17, age)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17 age > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Backup
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          STORAGE_S3_ENDPOINT: ${{ secrets.STORAGE_S3_ENDPOINT }}
+          STORAGE_S3_REGION: sa-east-1
+          STORAGE_S3_KEY_ID: ${{ secrets.STORAGE_S3_KEY_ID }}
+          STORAGE_S3_SECRET: ${{ secrets.STORAGE_S3_SECRET }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_KEY_ID: ${{ secrets.R2_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: bash scripts/backup/backup.sh
