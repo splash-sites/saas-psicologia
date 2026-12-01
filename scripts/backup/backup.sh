@@ -37,7 +37,7 @@ done
 export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
 export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
-DIA="$(date -u +%Y-%m-%d)"
+DIA="$(date -u +%Y-%m-%d-%H%M)"  # com a hora: o Bucket Lock do R2 não deixa substituir
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/gradatim-backup/documentos"

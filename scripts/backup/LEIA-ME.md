@@ -8,7 +8,7 @@ dia às 03:00 (Brasília) o GitHub Actions (`.github/workflows/backup.yml`) roda
 2. contagem de linhas por tabela (`contagens.tsv`, para conferir na restauração);
 3. cópia de todos os arquivos do bucket `documentos`;
 4. tudo num `.tar` **cifrado com age** (chave pública no GitHub, chave privada só offline);
-5. envio para `diario/gradatim-AAAA-MM-DD.tar.age` no R2. O bucket apaga sozinho as cópias com mais de 30 dias.
+5. envio para `diario/gradatim-AAAA-MM-DD-HHMM.tar.age` (UTC; com a hora porque o Bucket Lock de 25 dias impede substituir) no R2. O bucket apaga sozinho as cópias com mais de 30 dias.
 
 Testado de ponta a ponta no Supabase local em 2026-12-01: backup → `db reset` → restauração →
 contagens iguais nas 26 tabelas, 7 documentos de volta, login com a senha antiga, 142 testes de RLS ok.
@@ -65,7 +65,7 @@ RESTORE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
 CONFIRMO_APAGAR_DESTINO=sim \
 RESTORE_S3_ENDPOINT=http://127.0.0.1:54321/storage/v1/s3 RESTORE_S3_REGION=local \
 RESTORE_S3_KEY_ID=… RESTORE_S3_SECRET=… \
-bash scripts/backup/restaurar.sh gradatim-2026-12-01.tar.age gradatim-backup-chave.txt
+bash scripts/backup/restaurar.sh gradatim-2026-12-01-0600.tar.age gradatim-backup-chave.txt
 ```
 
 O script restaura só os dados (a estrutura vem das migrations), com triggers e FKs desligados
