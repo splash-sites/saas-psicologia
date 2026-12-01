@@ -242,6 +242,9 @@ export async function configurarAssinatura(
         status: "trial",
         plano: planoEscolhido,
         valor: valorAssinatura,
+        // Vencimento da 1ª cobrança desta assinatura (antes ficava o de uma
+        // assinatura anterior, ex.: a vencida de quem voltou a usar).
+        proximo_vencimento: cobranca?.dueDate ?? primeiroVencimento,
       })
       .eq("psicologa_id", user.id);
   } catch {
