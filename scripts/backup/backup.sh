@@ -75,6 +75,18 @@ tar -C "$TMP" -cf - gradatim-backup | age -r "$BACKUP_AGE_RECIPIENT" -o "$TMP/ba
 rm -rf "$DEST"
 
 echo "4/4 Enviando"
+# Teto no bucket (o R2 não tem limite próprio): o grátis vai até 10 GB, então
+# acima de 9 GB o backup falha sem enviar — o GitHub avisa por e-mail e nada
+# é cobrado. Ajustável com R2_LIMITE_GB.
+LIMITE=$(( ${R2_LIMITE_GB:-9} * 1024 * 1024 * 1024 ))
+NOVO=$(stat -c %s "$TMP/backup.tar.age")
+USADO=$(AWS_ACCESS_KEY_ID="$R2_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET" \
+  aws s3 ls "s3://$R2_BUCKET" --recursive --summarize \
+  --endpoint-url "$R2_ENDPOINT" --region auto | awk '/Total Size:/ {print $3}')
+if [ $(( ${USADO:-0} + NOVO )) -gt "$LIMITE" ]; then
+  echo "Bucket passaria de ${R2_LIMITE_GB:-9} GB — backup NÃO enviado. Ver scripts/backup/LEIA-ME.md." >&2
+  exit 1
+fi
 AWS_ACCESS_KEY_ID="$R2_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET" \
   aws s3 cp "$TMP/backup.tar.age" "s3://$R2_BUCKET/diario/gradatim-$DIA.tar.age" \
   --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors

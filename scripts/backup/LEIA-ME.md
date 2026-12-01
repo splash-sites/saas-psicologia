@@ -44,6 +44,7 @@ Depois: Actions → Backup → Run workflow, e conferir o arquivo no R2.
 
 ## Avisos
 
+- **Teto de 9 GB:** o R2 não tem limite de gastos. Antes de enviar, o script soma o bucket + o arquivo novo; passando de 9 GB (o grátis vai até 10), falha sem enviar e o GitHub manda e-mail. Excedente custaria US$ 0,015/GB/mês. Ajustável com `R2_LIMITE_GB`.
 - **Falha:** o GitHub manda e-mail para quem fez o último commit no workflow.
 - **Repositório público sem commits por 60 dias:** o GitHub desliga os agendamentos (avisa por
   e-mail antes). Basta reativar em Actions.
