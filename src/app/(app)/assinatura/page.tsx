@@ -387,7 +387,12 @@ function PainelStatus({
         ? {
             rotulo: "Primeira cobrança",
             valor: dataBR(primeiraCobranca),
-            sub: primeiraCobranca > hoje ? "Quando o teste termina" : "Vence hoje",
+            sub:
+              primeiraCobranca > hoje
+                ? "Quando o teste termina"
+                : primeiraCobranca === hoje
+                  ? "Vence hoje"
+                  : "Vencida",
           }
         : estado === "atrasada"
           ? {
