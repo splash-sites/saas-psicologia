@@ -151,7 +151,8 @@ export async function configurarAssinatura(
     .maybeSingle();
 
   const hoje = new Date().toISOString().slice(0, 10);
-  const primeiroVencimento = atual.trial_fim > hoje ? atual.trial_fim : hoje;
+  // Voltando de um atraso, a 1ª cobrança vence hoje (nunca no fim do teste).
+  const primeiroVencimento = !recomecar && atual.trial_fim > hoje ? atual.trial_fim : hoje;
 
   // Cupom de desconto (migration 0031): reservado antes de criar a cobrança,
   // para o limite de usos valer; desfeito se algo falhar adiante.

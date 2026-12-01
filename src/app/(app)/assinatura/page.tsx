@@ -167,7 +167,7 @@ export default async function AssinaturaPage({
       {formulario && (
         <ConfigurarAssinaturaForm
           key={cupomInicial ?? ""}
-          vencimento={assinatura.trial_fim > hoje ? dataBR(assinatura.trial_fim) : null}
+          vencimento={!recomecar && assinatura.trial_fim > hoje ? dataBR(assinatura.trial_fim) : null}
           cupomInicial={cupomInicial}
         />
       )}
