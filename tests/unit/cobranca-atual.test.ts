@@ -61,3 +61,16 @@ describe("cancelamento automático no 2º atraso (2026-12-01)", () => {
     expect(deveCancelarPorAtraso(pagouUma)).toBe(false);
   });
 });
+
+describe("tolerância de 7 dias para manter o dia de vencimento (2026-12-01)", () => {
+  it("venceu 01/12: até 07/12 paga a vencida; de 08/12 em diante volta com data nova", async () => {
+    const { voltaComNovaData, diasDeAtraso } = await import("@/lib/assinatura/tela");
+    const a = { status: "atrasada", proximo_vencimento: "2026-12-01" };
+    expect(diasDeAtraso("2026-12-01", "2026-12-06")).toBe(5);
+    expect(voltaComNovaData(a, "2026-12-06")).toBe(false);
+    expect(voltaComNovaData(a, "2026-12-07")).toBe(false);
+    expect(voltaComNovaData(a, "2026-12-08")).toBe(true);
+    expect(voltaComNovaData({ status: "atrasada", proximo_vencimento: null }, "2026-12-08")).toBe(true);
+    expect(voltaComNovaData({ status: "ativa", proximo_vencimento: "2026-10-01" }, "2026-12-08")).toBe(false);
+  });
+});

@@ -28,6 +28,7 @@ import {
 import { descontoDaLinha, primeiraCobranca, type Desconto } from "@/lib/assinatura/desconto";
 import { assinaturaTevePagamento, liberarCupomSemPagamento } from "@/lib/assinatura/liberarCupom";
 import { atualizarCobrancaAtual } from "@/lib/assinatura/cobrancaAtual";
+import { voltaComNovaData } from "@/lib/assinatura/tela";
 import { aplicarDescontoNaCobranca } from "@/lib/assinatura/aplicarDesconto";
 
 export type FormState = {
@@ -115,14 +116,32 @@ export async function configurarAssinatura(
 
   const { data: atual } = await supabase
     .from("assinaturas")
-    .select("trial_fim, asaas_subscription_id, asaas_customer_id, status")
+    .select("trial_fim, asaas_subscription_id, asaas_customer_id, status, proximo_vencimento")
     .eq("psicologa_id", user.id)
     .maybeSingle();
   if (!atual) return { error: "Assinatura não encontrada." };
   // Cancelada pode reconfigurar (nova assinatura no Asaas); já configurada e
   // ativa/em trial, não — evitaria criar assinaturas duplicadas no Asaas.
-  if (atual.asaas_subscription_id && atual.status !== "cancelada") {
+  // Atrasada há 7 dias ou mais ("Voltar a usar", 2026-12-01): cancela a
+  // antiga antes (a cobrança vencida some) e assina de novo vencendo hoje.
+  const recomecar = voltaComNovaData(atual);
+  if (atual.asaas_subscription_id && atual.status !== "cancelada" && !recomecar) {
     return { error: "Você já tem uma cobrança configurada." };
+  }
+  if (recomecar && atual.asaas_subscription_id) {
+    const antiga = atual.asaas_subscription_id;
+    const pagouAntiga = await assinaturaTevePagamento(createAdminClient(), antiga, { consultarAsaas: true });
+    try {
+      await cancelarAssinaturaAsaas(antiga);
+    } catch {
+      return { error: "Não foi possível encerrar a cobrança atrasada agora. Tente novamente em instantes." };
+    }
+    const adm = createAdminClient();
+    await adm
+      .from("assinaturas")
+      .update({ status: "cancelada", invoice_url_atual: null, valor_fatura_atual: null })
+      .eq("psicologa_id", user.id);
+    if (!pagouAntiga) await liberarCupomSemPagamento(adm, antiga, { consultarAsaas: false });
   }
 
   const { data: psicologa } = await supabase

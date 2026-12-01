@@ -17,6 +17,9 @@ import {
   documentoMascarado,
   estadoDaTela,
   mostraFormulario,
+  voltaComNovaData,
+  diasDeAtraso,
+  DIAS_TOLERANCIA_ATRASO,
   type EstadoTela,
   type ResgateCupom,
 } from "@/lib/assinatura/tela";
@@ -74,6 +77,9 @@ export default async function AssinaturaPage({
 
   const hoje = new Date().toISOString().slice(0, 10);
   const estado = estadoDaTela(assinatura, somenteLeitura, hoje);
+  // Atrasada há 7 dias ou mais: volta assinando de novo, vencendo no dia.
+  const recomecar = voltaComNovaData(assinatura, hoje);
+  const formulario = mostraFormulario(estado) || recomecar;
   const configurada = asaasConfigurada();
   const antes = estado === "teste" || estado === "encerrado";
   const chip = CHIP[estado];
@@ -93,7 +99,7 @@ export default async function AssinaturaPage({
   // Cupom de desconto: o do link (?cupom=) ou o digitado no cadastro, que o
   // banco guardou no aviso (cupom_avisos.status = cupom_de_desconto).
   let cupomInicial: string | null = null;
-  if (mostraFormulario(estado)) {
+  if (formulario) {
     const doLink = normalizarCupom(String(cupomDoLink ?? ""));
     if (doLink && FORMATO_CUPOM.test(doLink)) {
       cupomInicial = doLink;
@@ -154,10 +160,11 @@ export default async function AssinaturaPage({
           configurada={configurada}
           hoje={hoje}
           desconto={desconto}
+          recomecar={recomecar}
         />
       )}
 
-      {mostraFormulario(estado) && (
+      {formulario && (
         <ConfigurarAssinaturaForm
           key={cupomInicial ?? ""}
           vencimento={assinatura.trial_fim > hoje ? dataBR(assinatura.trial_fim) : null}
@@ -165,7 +172,7 @@ export default async function AssinaturaPage({
         />
       )}
 
-      {(estado === "aguardando" || estado === "ativa" || estado === "atrasada") && (
+      {(estado === "aguardando" || estado === "ativa" || (estado === "atrasada" && !recomecar)) && (
         <>
           <section className="card flex flex-col gap-3 sm:p-6">
             <h2 className="text-lg font-semibold">Seu plano inclui</h2>
@@ -291,6 +298,7 @@ function PainelStatus({
   configurada,
   hoje,
   desconto,
+  recomecar,
 }: {
   assinatura: Assinatura;
   estado: EstadoTela;
@@ -298,12 +306,23 @@ function PainelStatus({
   configurada: boolean;
   hoje: string;
   desconto: { codigo: string; desconto: Desconto; usados: number } | null;
+  /** Atrasada há 7 dias ou mais: "Voltar a usar" (assinar de novo, vencendo no dia). */
+  recomecar: boolean;
 }) {
   const plano = PLANOS[assinatura.plano];
   const acessoAte = acessoAteCancelada(assinatura);
   const primeiraCobranca = assinatura.proximo_vencimento ?? (assinatura.trial_fim > hoje ? assinatura.trial_fim : hoje);
   const fatura = assinatura.invoice_url_atual;
   const verificar = configurada && estado !== "ativa" && estado !== "cancelada" && estado !== "leitura";
+  // Último dia para pagar a vencida e manter o dia de vencimento (6 dias depois).
+  const atraso = diasDeAtraso(assinatura.proximo_vencimento, hoje);
+  const ultimoDiaTolerancia =
+    assinatura.proximo_vencimento && atraso !== null
+      ? new Date(Date.parse(`${assinatura.proximo_vencimento}T12:00:00Z`) + (DIAS_TOLERANCIA_ATRASO - 1) * 86_400_000)
+          .toISOString()
+          .slice(0, 10)
+      : null;
+  const diaDoMes = assinatura.proximo_vencimento ? Number(assinatura.proximo_vencimento.slice(8, 10)) : null;
 
   const destaque: Record<
     Exclude<EstadoTela, "teste" | "encerrado">,
@@ -332,8 +351,11 @@ function PainelStatus({
       caixa: "border-red-200 bg-red-50",
       bolinha: "bg-red-600 text-white",
       titulo: "Seu pagamento está atrasado",
-      texto:
-        "Seus dados continuam aqui e você ainda pode consultar tudo. Para voltar a criar e editar, é só pagar a cobrança em aberto. Se a próxima cobrança também vencer, a assinatura é cancelada sozinha, sem acumular meses; para voltar, é só assinar de novo.",
+      texto: recomecar
+        ? "Seus dados continuam aqui e você ainda pode consultar tudo. Para voltar a criar e editar, escolha o plano abaixo: a cobrança vencida é cancelada e a nova vence hoje, e depois todo mês neste dia. Você não paga nada do período parado."
+        : `Seus dados continuam aqui e você ainda pode consultar tudo. Para voltar a criar e editar, pague a cobrança em aberto${
+            ultimoDiaTolerancia && diaDoMes ? ` até ${dataBR(ultimoDiaTolerancia)} e o vencimento continua todo dia ${diaDoMes}` : ""
+          }. Depois disso, ao voltar, a cobrança passa a vencer no dia do pagamento.`,
     },
     cancelada: {
       icone: PauseCircle,
@@ -394,7 +416,12 @@ function PainelStatus({
           </div>
         </div>
         <div className="flex flex-col gap-2 sm:flex-none sm:items-end">
-          {(estado === "aguardando" || estado === "atrasada") && fatura && (
+          {estado === "atrasada" && recomecar && (
+            <a href="#assinar" className="btn btn-danger">
+              Voltar a usar
+            </a>
+          )}
+          {(estado === "aguardando" || (estado === "atrasada" && !recomecar)) && fatura && (
             <a
               href={fatura}
               target="_blank"
@@ -441,7 +468,7 @@ function PainelStatus({
         />
       </div>
 
-      {(estado === "aguardando" || estado === "ativa" || estado === "atrasada") && (
+      {(estado === "aguardando" || estado === "ativa" || (estado === "atrasada" && !recomecar)) && (
         <section className="card flex flex-col gap-3 sm:p-6">
           <h2 className="text-lg font-semibold">Cobrança atual</h2>
           {fatura ? (

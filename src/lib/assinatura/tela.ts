@@ -101,3 +101,28 @@ export function documentoMascarado(digitos: string): string {
   });
 }
 
+
+/**
+ * Tolerância do atraso (2026-12-01, decisão do usuário): até 6 dias depois do
+ * vencimento, paga a cobrança vencida e o dia de vencimento continua o mesmo.
+ * A partir de 7 dias, "Voltar a usar" cancela a assinatura antiga (a cobrança
+ * vencida some) e assina de novo com a 1ª cobrança vencendo no dia — o
+ * vencimento passa a ser o dia da volta e nada dos dias parados é cobrado.
+ */
+export const DIAS_TOLERANCIA_ATRASO = 7;
+
+/** Dias desde o vencimento da cobrança vencida (proximo_vencimento da atrasada). */
+export function diasDeAtraso(vencimento: string | null, hojeISO: string): number | null {
+  if (!vencimento) return null;
+  return Math.round((Date.parse(`${hojeISO}T12:00:00Z`) - Date.parse(`${vencimento}T12:00:00Z`)) / 86_400_000);
+}
+
+/** Atrasada há 7 dias ou mais (ou sem data da vencida): volta com vencimento novo. */
+export function voltaComNovaData(
+  a: { status: string; proximo_vencimento: string | null },
+  hojeISO: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  if (a.status !== "atrasada") return false;
+  const dias = diasDeAtraso(a.proximo_vencimento, hojeISO);
+  return dias === null || dias >= DIAS_TOLERANCIA_ATRASO;
+}
