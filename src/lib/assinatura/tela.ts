@@ -119,10 +119,13 @@ export function diasDeAtraso(vencimento: string | null, hojeISO: string): number
 
 /** Atrasada há 6 dias ou mais (a partir do 7º dia do mês, no exemplo de 01/12): volta com vencimento novo. */
 export function voltaComNovaData(
-  a: { status: string; proximo_vencimento: string | null },
+  a: { status: string; proximo_vencimento: string | null; invoice_url_atual?: string | null },
   hojeISO: string = new Date().toISOString().slice(0, 10),
 ): boolean {
   if (a.status !== "atrasada") return false;
+  // Sem fatura em aberto para pagar (estorno, link perdido): o caminho é
+  // assinar de novo — antes a tela só mandava escrever para o contato.
+  if ("invoice_url_atual" in a && !a.invoice_url_atual) return true;
   const dias = diasDeAtraso(a.proximo_vencimento, hojeISO);
   return dias === null || dias >= DIAS_TOLERANCIA_ATRASO;
 }

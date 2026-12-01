@@ -116,7 +116,7 @@ export async function configurarAssinatura(
 
   const { data: atual } = await supabase
     .from("assinaturas")
-    .select("trial_fim, asaas_subscription_id, asaas_customer_id, status, proximo_vencimento")
+    .select("trial_fim, asaas_subscription_id, asaas_customer_id, status, proximo_vencimento, invoice_url_atual")
     .eq("psicologa_id", user.id)
     .maybeSingle();
   if (!atual) return { error: "Assinatura não encontrada." };

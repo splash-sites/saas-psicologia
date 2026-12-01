@@ -72,5 +72,8 @@ describe("tolerância de 7 dias para manter o dia de vencimento (2026-12-01)", (
     expect(voltaComNovaData(a, "2026-12-08")).toBe(true);
     expect(voltaComNovaData({ status: "atrasada", proximo_vencimento: null }, "2026-12-08")).toBe(true);
     expect(voltaComNovaData({ status: "ativa", proximo_vencimento: "2026-10-01" }, "2026-12-08")).toBe(false);
+    // Sem fatura para pagar: volta assinando de novo, mesmo dentro do prazo.
+    expect(voltaComNovaData({ ...a, invoice_url_atual: null }, "2026-12-03")).toBe(true);
+    expect(voltaComNovaData({ ...a, invoice_url_atual: "https://asaas/f" }, "2026-12-03")).toBe(false);
   });
 });
