@@ -77,7 +77,7 @@ export default async function AssinaturaPage({
 
   const hoje = new Date().toISOString().slice(0, 10);
   const estado = estadoDaTela(assinatura, somenteLeitura, hoje);
-  // Atrasada há 7 dias ou mais: volta assinando de novo, vencendo no dia.
+  // Atrasada além da tolerância: volta assinando de novo, vencendo no dia.
   const recomecar = voltaComNovaData(assinatura, hoje);
   const formulario = mostraFormulario(estado) || recomecar;
   const configurada = asaasConfigurada();
@@ -306,7 +306,7 @@ function PainelStatus({
   configurada: boolean;
   hoje: string;
   desconto: { codigo: string; desconto: Desconto; usados: number } | null;
-  /** Atrasada há 7 dias ou mais: "Voltar a usar" (assinar de novo, vencendo no dia). */
+  /** Atrasada além da tolerância: "Voltar a usar" (assinar de novo, vencendo no dia). */
   recomecar: boolean;
 }) {
   const plano = PLANOS[assinatura.plano];
@@ -314,7 +314,7 @@ function PainelStatus({
   const primeiraCobranca = assinatura.proximo_vencimento ?? (assinatura.trial_fim > hoje ? assinatura.trial_fim : hoje);
   const fatura = assinatura.invoice_url_atual;
   const verificar = configurada && estado !== "ativa" && estado !== "cancelada" && estado !== "leitura";
-  // Último dia para pagar a vencida e manter o dia de vencimento (6 dias depois).
+  // Último dia para pagar a vencida e manter o dia de vencimento.
   const atraso = diasDeAtraso(assinatura.proximo_vencimento, hoje);
   const ultimoDiaTolerancia =
     assinatura.proximo_vencimento && atraso !== null

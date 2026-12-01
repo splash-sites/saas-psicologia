@@ -122,7 +122,7 @@ export async function configurarAssinatura(
   if (!atual) return { error: "Assinatura não encontrada." };
   // Cancelada pode reconfigurar (nova assinatura no Asaas); já configurada e
   // ativa/em trial, não — evitaria criar assinaturas duplicadas no Asaas.
-  // Atrasada há 7 dias ou mais ("Voltar a usar", 2026-12-01): cancela a
+  // Atrasada além da tolerância ("Voltar a usar", 2026-12-01): cancela a
   // antiga antes (a cobrança vencida some) e assina de novo vencendo hoje.
   const recomecar = voltaComNovaData(atual);
   if (atual.asaas_subscription_id && atual.status !== "cancelada" && !recomecar) {
