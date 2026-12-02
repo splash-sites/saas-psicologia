@@ -80,7 +80,7 @@ export function DiaLista({
 
   const ativas = cs.filter((c) => c.status !== "cancelada").length;
   const canceladas = canceladasPorDia.get(dia) ?? 0;
-  const ocultas = Boolean(params.ocultarCanceladas);
+  const ocultas = !params.mostrarCanceladas;
   const anivs = aniversarios.get(dia) ?? [];
   // "Terça, 24 de novembro" (canvas "Celular").
   const titulo = `${NOME_DIA[new Date(`${dia}T12:00:00Z`).getUTCDay()]}, ${Number(dia.slice(8))} de ${MESES[Number(dia.slice(5, 7)) - 1]}`;
@@ -143,7 +143,7 @@ export function DiaLista({
               {ocultas && (canceladas === 1 ? " oculta" : " ocultas")}
               {" · "}
               <Link
-                href={agendaHref({ ...p, consulta: undefined, ocultarCanceladas: !ocultas })}
+                href={agendaHref({ ...p, consulta: undefined, mostrarCanceladas: ocultas })}
                 scroll={false}
                 className="font-semibold text-[#0F766E] hover:text-[#12302B]"
               >

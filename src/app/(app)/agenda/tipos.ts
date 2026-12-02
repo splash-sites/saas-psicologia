@@ -46,7 +46,8 @@ export type ParamsAgenda = {
   consulta?: string;
   /** Painel de um evento aberto (0047). */
   evento?: string;
-  ocultarCanceladas?: boolean;
+  /** Canceladas ficam ocultas por padrão (2026-12-02); `?canceladas=1` mostra. */
+  mostrarCanceladas?: boolean;
   /** Abre o painel já escrevendo as anotações para a sessão. */
   anotar?: boolean;
 };
@@ -54,7 +55,7 @@ export type ParamsAgenda = {
 export function agendaHref(p: ParamsAgenda): string {
   const q = new URLSearchParams({ semana: p.semana });
   if (p.dia) q.set("dia", p.dia);
-  if (p.ocultarCanceladas) q.set("canceladas", "0");
+  if (p.mostrarCanceladas) q.set("canceladas", "1");
   if (p.consulta) q.set("consulta", p.consulta);
   else if (p.evento) q.set("evento", p.evento);
   if (p.consulta && p.anotar) q.set("anotar", "1");

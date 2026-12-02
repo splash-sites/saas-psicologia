@@ -14,7 +14,6 @@ import {
   UserX,
   Video,
   X,
-  XCircle,
 } from "lucide-react";
 import { exigeEvolucao } from "@/lib/agenda/grade";
 import {
@@ -37,7 +36,6 @@ import {
   statusExibicao,
 } from "@/lib/financeiro/types";
 import {
-  cancelarConsulta,
   trocarModalidade,
   definirConfirmacao,
   definirStatusConsulta,
@@ -52,6 +50,7 @@ import { AnotacoesSessao } from "./AnotacoesSessao";
 import { ObservacaoConsulta } from "./ObservacaoConsulta";
 import { ExcluirConsultaCancelada } from "./ExcluirConsultaCancelada";
 import { TrocarModalidade } from "./TrocarModalidade";
+import { CancelarConsulta } from "./CancelarConsulta";
 import { agendaHref, type ItemConsulta } from "./tipos";
 
 type Props = {
@@ -63,6 +62,8 @@ type Props = {
     vencimento: string;
     data_pagamento: string | null;
     forma_pagamento: string | null;
+    /** "sessao" = cobrança automática (o cancelamento a arquiva). */
+    origem?: string | null;
   } | null;
   lembreteEnviadoEm: string | null;
   /** A próxima sessão do paciente cai em feriado (0039). */
@@ -152,6 +153,18 @@ export function PainelConsulta({
   }
 
   const statusPag = pagamento ? statusExibicao(pagamento, hoje) : null;
+
+  // O que impede excluir a sessão (mesma regra do servidor). Antes de cancelar,
+  // a cobrança automática em aberto não conta: o cancelamento a arquiva.
+  const motivoNaoExcluir = (antesDeCancelar: boolean): string | null =>
+    anotacoes.texto
+      ? "Tem anotações para a sessão: leve para a próxima ou apague o texto antes."
+      : pagamento && !(antesDeCancelar && pagamento.status === "pendente" && pagamento.origem === "sessao")
+        ? "Tem pagamento registrado para esta sessão."
+        : c.evolucaoId
+          ? "Tem evolução registrada nesta data."
+          : null;
+  const quando = `${dataLongaBR(c.inicio)} · ${horaBR(c.inicio)}–${horaBR(c.fim)}`;
 
   return (
     <div className="fixed inset-0 z-50">
@@ -444,35 +457,36 @@ export function PainelConsulta({
                 <CalendarClock className="size-4" aria-hidden />
                 Remarcar
               </Link>
-              <form action={cancelarConsulta.bind(null, c.id, "esta")}>
-                <button className="btn btn-outline w-full border-red-200 text-red-700 hover:bg-red-50">
-                  <XCircle className="size-4" aria-hidden />
-                  Cancelar
-                </button>
-              </form>
+              <CancelarConsulta
+                consultaId={c.id}
+                escopo="esta"
+                nome={pac?.nome ?? "Consulta"}
+                quando={quando}
+                voltar={fecharHref}
+                motivoNaoExcluir={motivoNaoExcluir(true)}
+                rotulo="Cancelar"
+                className="btn btn-outline w-full border-red-200 text-red-700 hover:bg-red-50"
+              />
             </div>
           )}
           {c.status !== "cancelada" && c.serie_id && (
-            <form action={cancelarConsulta.bind(null, c.id, "serie")}>
-              <button className="w-full text-sm text-red-700 hover:opacity-80">
-                Cancelar esta e as próximas da série
-              </button>
-            </form>
+            <CancelarConsulta
+              consultaId={c.id}
+              escopo="serie"
+              nome={pac?.nome ?? "Consulta"}
+              quando={quando}
+              voltar={fecharHref}
+              motivoNaoExcluir={null}
+              rotulo="Cancelar esta e as próximas da série"
+              className="w-full text-sm text-red-700 hover:opacity-80"
+            />
           )}
           {c.status === "cancelada" && (
             <ExcluirConsultaCancelada
               key={c.id}
               consultaId={c.id}
               voltar={fecharHref}
-              bloqueio={
-                anotacoes.texto
-                  ? "Tem anotações para a sessão: leve para a próxima ou apague o texto antes."
-                  : pagamento
-                    ? "Tem pagamento registrado para esta sessão."
-                    : c.evolucaoId
-                      ? "Tem evolução registrada nesta data."
-                      : null
-              }
+              bloqueio={motivoNaoExcluir(false)}
             />
           )}
           <Link

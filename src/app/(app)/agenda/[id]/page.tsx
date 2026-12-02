@@ -10,11 +10,12 @@ import {
   RECORRENCIA_LABEL,
   SYNC_STATUS_LABEL,
 } from "@/lib/agenda/types";
-import { horaBR, dataLongaBR, dataChaveBR, dataBR } from "@/lib/agenda/datas";
+import { horaBR, dataLongaBR, dataChaveBR, dataBR, segundaDaSemana } from "@/lib/agenda/datas";
 import { registrarAcesso } from "@/lib/prontuario/acesso";
 import { proximaSessaoDoPaciente } from "@/lib/prontuario/anotacoes";
 import { AnotacoesSessao } from "../AnotacoesSessao";
-import { cancelarConsulta, sincronizarConsultaAgora } from "../actions";
+import { sincronizarConsultaAgora } from "../actions";
+import { CancelarConsulta } from "../CancelarConsulta";
 import { CopyButton } from "../CopyButton";
 import { linkDaConsulta } from "@/lib/agenda/linkOnline";
 import { GOOGLE_AGENDA_ATIVA } from "@/lib/google/flag";
@@ -192,17 +193,29 @@ export default async function ConsultaDetailPage({
 
       {c.status !== "cancelada" && (
         <div className="flex flex-wrap gap-3 border-t pt-4">
-          <form action={cancelarConsulta.bind(null, id, "esta")}>
-            <button className="text-sm text-red-600 hover:opacity-80">
-              Cancelar esta consulta
-            </button>
-          </form>
+          <CancelarConsulta
+            consultaId={id}
+            escopo="esta"
+            nome={c.pacientes?.nome ?? "Consulta"}
+            quando={`${dataLongaBR(c.inicio)} · ${horaBR(c.inicio)}–${horaBR(c.fim)}`}
+            voltar={`/agenda?semana=${segundaDaSemana(new Date(c.inicio))}`}
+            motivoNaoExcluir={
+              c.anotacoes_sessao ? "Tem anotações para a sessão: leve para a próxima ou apague o texto antes." : null
+            }
+            rotulo="Cancelar esta consulta"
+            className="inline-flex items-center gap-1 text-sm text-red-600 hover:opacity-80"
+          />
           {c.serie_id && (
-            <form action={cancelarConsulta.bind(null, id, "serie")}>
-              <button className="text-sm text-red-600 hover:opacity-80">
-                Cancelar esta e as próximas da série
-              </button>
-            </form>
+            <CancelarConsulta
+              consultaId={id}
+              escopo="serie"
+              nome={c.pacientes?.nome ?? "Consulta"}
+              quando={`${dataLongaBR(c.inicio)} · ${horaBR(c.inicio)}–${horaBR(c.fim)}`}
+              voltar={`/agenda?semana=${segundaDaSemana(new Date(c.inicio))}`}
+              motivoNaoExcluir={null}
+              rotulo="Cancelar esta e as próximas da série"
+              className="text-sm text-red-600 hover:opacity-80"
+            />
           )}
         </div>
       )}

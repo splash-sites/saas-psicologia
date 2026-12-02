@@ -465,6 +465,8 @@ test("consulta cancelada: excluir com confirmação; com anotações não deixa"
   await painel.getByRole("button", { name: "Excluir consulta" }).click();
   await confirmar.getByRole("button", { name: "Excluir", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/agenda" && !u.searchParams.has("consulta"));
+  // Canceladas ficam ocultas por padrão; mostrando, a excluída continua fora.
+  await page.goto(`${page.url()}&canceladas=1`);
   await expect(page.getByRole("link", { name: /^13:00–13:50, Maria da Silva/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^12:00–12:50, Maria da Silva/ })).toHaveCount(1);
   const { data: arquivada } = await admin.from("consultas").select("deleted_at").eq("id", livre).single();
@@ -483,6 +485,56 @@ test("consulta cancelada: excluir com confirmação; com anotações não deixa"
   expect(origem!.anotacoes_sessao).toBeNull();
   await page.goto(`/agenda?consulta=${comAnotacao}`);
   await expect(painel.getByRole("button", { name: "Excluir consulta" })).toBeEnabled();
+});
+
+test("cancelar pede confirmação; cancelada fica oculta; cancelar e excluir", async () => {
+  const pacienteId = pacienteUrl.split("/").pop()!;
+  const { data: dono } = await admin.from("pacientes").select("psicologa_id").eq("id", pacienteId).single();
+  const nova = async (hora: string) => {
+    const inicio = new Date(`${amanha}T${hora}:00-03:00`);
+    const { data } = await admin
+      .from("consultas")
+      .insert({
+        psicologa_id: dono!.psicologa_id,
+        paciente_id: pacienteId,
+        inicio: inicio.toISOString(),
+        fim: new Date(inicio.getTime() + 50 * 60_000).toISOString(),
+        modalidade: "online",
+      })
+      .select("id")
+      .single();
+    return data!.id as string;
+  };
+  const so = await nova("14:00");
+  const eExclui = await nova("15:00");
+
+  await page.goto(`/agenda?consulta=${so}`);
+  const painel = page.getByRole("dialog", { name: "Maria da Silva" });
+  await painel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  const caixa = page.getByRole("dialog", { name: "Cancelar a consulta?" });
+  await expect(caixa).toContainText("A consulta fica oculta na agenda");
+  await caixa.getByRole("button", { name: "Voltar" }).click();
+  await expect(caixa).toHaveCount(0);
+  const { data: segue } = await admin.from("consultas").select("status").eq("id", so).single();
+  expect(segue!.status).toBe("agendada");
+
+  await painel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await caixa.getByRole("button", { name: "Cancelar consulta" }).click();
+  await page.waitForURL((u) => u.pathname === "/agenda" && !u.searchParams.has("consulta"));
+  await expect(page.getByRole("link", { name: /^14:00–14:50, Maria da Silva/ })).toHaveCount(0);
+  await page.getByRole("link", { name: /^Mostrar canceladas/ }).click();
+  await expect(page.getByRole("link", { name: /^14:00–14:50, Maria da Silva, Cancelada/ })).toBeVisible();
+  const { data: cancelada } = await admin.from("consultas").select("status, deleted_at").eq("id", so).single();
+  expect(cancelada).toEqual({ status: "cancelada", deleted_at: null });
+
+  await page.goto(`/agenda?consulta=${eExclui}`);
+  await painel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(caixa).toContainText("Excluir não tem volta.");
+  await caixa.getByRole("button", { name: "Cancelar e excluir" }).click();
+  await page.waitForURL((u) => u.pathname === "/agenda" && !u.searchParams.has("consulta"));
+  const { data: excluida } = await admin.from("consultas").select("status, deleted_at").eq("id", eExclui).single();
+  expect(excluida!.status).toBe("cancelada");
+  expect(excluida!.deleted_at).not.toBeNull();
 });
 
 test("painel da consulta: mudar de presencial para online e voltar", async () => {

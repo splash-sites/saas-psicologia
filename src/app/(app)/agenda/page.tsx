@@ -129,7 +129,7 @@ export default async function AgendaPage({
     dia: sp.dia && semana.includes(sp.dia) ? sp.dia : undefined,
     consulta: consultaSel,
     evento: eventoSel,
-    ocultarCanceladas: sp.canceladas === "0",
+    mostrarCanceladas: sp.canceladas === "1",
   };
 
   // Lançamentos "a receber" das sessões que já passaram (0035). Roda junto com
@@ -205,7 +205,7 @@ export default async function AgendaPage({
     ids.length
       ? supabase
           .from("pagamentos")
-          .select("id, consulta_id, valor, status, vencimento, data_pagamento, forma_pagamento, created_at")
+          .select("id, consulta_id, valor, status, vencimento, data_pagamento, forma_pagamento, origem, created_at")
           .is("deleted_at", null)
           .in("consulta_id", ids)
           .order("created_at", { ascending: false })
@@ -243,6 +243,7 @@ export default async function AgendaPage({
     vencimento: string;
     data_pagamento: string | null;
     forma_pagamento: string | null;
+    origem: string | null;
   };
   const pagPorConsulta = new Map<string, Pag>();
   for (const p of pagamentosRaw ?? []) {
@@ -255,6 +256,7 @@ export default async function AgendaPage({
         vencimento: p.vencimento as string,
         data_pagamento: (p.data_pagamento as string | null) ?? null,
         forma_pagamento: (p.forma_pagamento as string | null) ?? null,
+        origem: (p.origem as string | null) ?? null,
       });
     }
   }
@@ -288,7 +290,7 @@ export default async function AgendaPage({
     };
   });
 
-  const visiveis = params.ocultarCanceladas
+  const visiveis = !params.mostrarCanceladas
     ? todas.filter((c) => c.status !== "cancelada" || c.id === consultaSel)
     : todas;
   const todosBloqueios = (bloqueiosRaw ?? []) as Pick<
@@ -372,7 +374,7 @@ export default async function AgendaPage({
             <CalendarOff className="size-[18px]" aria-hidden />
           </Link>
           <Link
-            href={agendaHref({ semana: addDias(segunda, -7), ocultarCanceladas: params.ocultarCanceladas })}
+            href={agendaHref({ semana: addDias(segunda, -7), mostrarCanceladas: params.mostrarCanceladas })}
             aria-label="Semana anterior"
             className="flex size-11 items-center justify-center rounded-[10px] hover:bg-[#EEF3F1]"
           >
@@ -382,7 +384,7 @@ export default async function AgendaPage({
             <span className="text-sm font-semibold text-[#3D524D]">{rotuloSemanaCurto(semana)}</span>
           ) : (
             <Link
-              href={params.ocultarCanceladas ? "/agenda?canceladas=0" : "/agenda"}
+              href={params.mostrarCanceladas ? "/agenda?canceladas=1" : "/agenda"}
               aria-label="Voltar para hoje"
               className="flex flex-col items-center rounded-lg px-1 text-sm font-semibold leading-tight text-[#3D524D]"
             >
@@ -391,7 +393,7 @@ export default async function AgendaPage({
             </Link>
           )}
           <Link
-            href={agendaHref({ semana: addDias(segunda, 7), ocultarCanceladas: params.ocultarCanceladas })}
+            href={agendaHref({ semana: addDias(segunda, 7), mostrarCanceladas: params.mostrarCanceladas })}
             aria-label="Próxima semana"
             className="flex size-11 items-center justify-center rounded-[10px] hover:bg-[#EEF3F1]"
           >
@@ -406,12 +408,12 @@ export default async function AgendaPage({
         periodo={
           <NavegacaoPeriodo
             anterior={{
-              href: agendaHref({ semana: addDias(segunda, -7), ocultarCanceladas: params.ocultarCanceladas }),
+              href: agendaHref({ semana: addDias(segunda, -7), mostrarCanceladas: params.mostrarCanceladas }),
               rotulo: "Semana anterior",
             }}
-            atual={{ href: params.ocultarCanceladas ? "/agenda?canceladas=0" : "/agenda", rotulo: "Hoje" }}
+            atual={{ href: params.mostrarCanceladas ? "/agenda?canceladas=1" : "/agenda", rotulo: "Hoje" }}
             proximo={{
-              href: agendaHref({ semana: addDias(segunda, 7), ocultarCanceladas: params.ocultarCanceladas }),
+              href: agendaHref({ semana: addDias(segunda, 7), mostrarCanceladas: params.mostrarCanceladas }),
               rotulo: "Próxima semana",
             }}
             periodo={rotuloSemana(semana)}
@@ -450,11 +452,11 @@ export default async function AgendaPage({
         </div>
         {contagem.canceladas > 0 && (
           <Link
-            href={agendaHref({ ...params, consulta: undefined, ocultarCanceladas: !params.ocultarCanceladas })}
+            href={agendaHref({ ...params, consulta: undefined, mostrarCanceladas: !params.mostrarCanceladas })}
             scroll={false}
             className="text-sm font-medium text-teal-800 hover:opacity-80"
           >
-            {params.ocultarCanceladas ? "Mostrar canceladas" : "Ocultar canceladas"}
+            {params.mostrarCanceladas ? "Ocultar canceladas" : `Mostrar canceladas (${contagem.canceladas})`}
           </Link>
         )}
       </div>

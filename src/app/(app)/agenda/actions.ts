@@ -313,18 +313,30 @@ export async function excluirConsultaCancelada(
   voltar: string,
 ): Promise<{ error: string } | void> {
   const { supabase } = await requirePsicologa();
+  const erro = await excluirCancelada(supabase, id);
+  if (erro) return { error: erro };
 
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath("/pacientes");
+  redirect(destinoSeguro(voltar));
+}
+
+type SupabaseDaAcao = Awaited<ReturnType<typeof requirePsicologa>>["supabase"];
+
+/** Exclui (soft delete) uma consulta cancelada. Devolve o motivo se não der. */
+async function excluirCancelada(supabase: SupabaseDaAcao, id: string): Promise<string | null> {
   const { data: c } = await supabase
     .from("consultas")
     .select("id, status, anotacoes_sessao")
     .eq("id", id)
     .is("deleted_at", null)
     .maybeSingle();
-  if (!c) return { error: "Consulta não encontrada." };
-  if (c.status !== "cancelada") return { error: "Só dá para excluir consulta cancelada." };
+  if (!c) return "Consulta não encontrada.";
+  if (c.status !== "cancelada") return "Só dá para excluir consulta cancelada.";
 
   const motivo = await motivoParaNaoExcluir(supabase, id, c.anotacoes_sessao);
-  if (motivo) return { error: motivo };
+  if (motivo) return motivo;
 
   const { data: alterados, error } = await supabase
     .from("consultas")
@@ -333,19 +345,13 @@ export async function excluirConsultaCancelada(
     .eq("status", "cancelada")
     .is("deleted_at", null)
     .select("id");
-  if (error) {
-    return { error: await mensagemErroEscrita(supabase, error, "Não foi possível excluir a consulta.") };
-  }
-  if (!alterados?.length) return { error: "Consulta não encontrada." };
-
-  revalidatePath("/agenda");
-  revalidatePath("/dashboard");
-  revalidatePath("/pacientes");
-  redirect(destinoSeguro(voltar));
+  if (error) return mensagemErroEscrita(supabase, error, "Não foi possível excluir a consulta.");
+  if (!alterados?.length) return "Consulta não encontrada.";
+  return null;
 }
 
 async function motivoParaNaoExcluir(
-  supabase: Awaited<ReturnType<typeof requirePsicologa>>["supabase"],
+  supabase: SupabaseDaAcao,
   id: string,
   anotacoes: string | null,
 ): Promise<string | null> {
@@ -361,13 +367,13 @@ async function motivoParaNaoExcluir(
   return null;
 }
 
-export async function cancelarConsulta(
+/** Cancela esta consulta ou esta e as próximas da série; devolve os ids cancelados. */
+async function cancelar(
+  supabase: SupabaseDaAcao,
+  psicologaId: string,
   id: string,
   escopo: "esta" | "serie",
-  _formData: FormData,
-): Promise<void> {
-  const { supabase, user } = await requirePsicologa();
-
+): Promise<string[]> {
   let query = supabase.from("consultas").update({ status: "cancelada" });
 
   if (escopo === "serie") {
@@ -388,17 +394,52 @@ export async function cancelarConsulta(
     query = query.eq("id", id);
   }
 
-  const { data: canceladas } = await query.select("id");
+  const { data: canceladas } = await query.is("deleted_at", null).select("id");
+  const ids = (canceladas ?? []).map((r) => r.id as string);
 
   // Remove os eventos correspondentes no Google Calendar (best-effort).
-  await sincronizarConsultas(
-    supabase,
-    user.id,
-    (canceladas ?? []).map((r) => r.id),
-  );
+  await sincronizarConsultas(supabase, psicologaId, ids);
+  return ids;
+}
 
+export async function cancelarConsulta(
+  id: string,
+  escopo: "esta" | "serie",
+  _formData: FormData,
+): Promise<void> {
+  const { supabase, user } = await requirePsicologa();
+  await cancelar(supabase, user.id, id, escopo === "serie" ? "serie" : "esta");
   revalidatePath("/agenda");
   redirect("/agenda");
+}
+
+/**
+ * Cancelar pela caixa de confirmação (2026-12-02, decisão do usuário): a
+ * cancelada fica oculta na agenda ("Mostrar canceladas"). `excluir` = "Cancelar
+ * e excluir" (só esta sessão, nunca a série): exclui na mesma hora se nada
+ * estiver ligado a ela; se não der, ela fica cancelada e o motivo volta.
+ */
+export async function cancelarConsultaConfirmada(
+  id: string,
+  escopo: "esta" | "serie",
+  excluir: boolean,
+  voltar: string,
+): Promise<{ error: string } | void> {
+  const { supabase, user } = await requirePsicologa();
+  const serie = escopo === "serie";
+  const ids = await cancelar(supabase, user.id, id, serie ? "serie" : "esta");
+  if (ids.length === 0) return { error: "Consulta não encontrada." };
+
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath(`/agenda/${id}`);
+
+  if (excluir === true && !serie) {
+    const erro = await excluirCancelada(supabase, id);
+    if (erro) return { error: `A consulta foi cancelada, mas não foi excluída: ${erro}` };
+    revalidatePath("/pacientes");
+  }
+  redirect(destinoSeguro(voltar));
 }
 
 // Para onde voltar depois de uma ação rápida (painel lateral da agenda ou
