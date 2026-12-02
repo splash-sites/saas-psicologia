@@ -460,7 +460,7 @@ test("consulta cancelada: excluir com confirmação; com anotações não deixa"
   await page.goto(`/agenda?consulta=${livre}`);
   await painel.getByRole("button", { name: "Excluir consulta" }).click();
   const confirmar = painel.getByRole("alertdialog");
-  await expect(confirmar).toContainText("Não dá para desfazer");
+  await expect(confirmar).toContainText("Esta consulta será excluída permanentemente.");
   await confirmar.getByRole("button", { name: "Voltar" }).click();
   await painel.getByRole("button", { name: "Excluir consulta" }).click();
   await confirmar.getByRole("button", { name: "Excluir", exact: true }).click();

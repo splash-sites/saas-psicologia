@@ -48,12 +48,9 @@ export function ExcluirConsultaCancelada({
 
   return (
     <div role="alertdialog" aria-labelledby="excluir-consulta-titulo" className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50/60 p-3">
-      <div className="flex flex-col gap-1 text-sm">
-        <p id="excluir-consulta-titulo" className="font-semibold text-red-900">
-          Excluir esta consulta cancelada?
-        </p>
-        <p className="text-red-900/80">Ela some da agenda, do Painel e da ficha do paciente. Não dá para desfazer.</p>
-      </div>
+      <p id="excluir-consulta-titulo" className="text-sm font-semibold text-red-900">
+        Esta consulta será excluída permanentemente.
+      </p>
       {erro && (
         <p role="alert" className="text-sm text-red-800">
           {erro}
