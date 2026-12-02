@@ -135,8 +135,8 @@ export type EventoInput = {
   // Bloqueio de dia inteiro (0036): evento de dia inteiro no Google (datas,
   // com o fim exclusivo, como a própria API pede).
   diaInteiro?: boolean;
-  // Evento (0047): sem online, tira o Meet que o evento tinha (o PATCH mantém
-  // a conferência se conferenceData não vier). Consultas não usam.
+  // Sem online, tira o Meet que o evento tinha (o PATCH mantém a conferência
+  // se conferenceData não vier). Eventos (0047) e consultas (2026-12-02).
   tirarMeet?: boolean;
 };
 

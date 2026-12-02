@@ -38,6 +38,7 @@ import {
 } from "@/lib/financeiro/types";
 import {
   cancelarConsulta,
+  trocarModalidade,
   definirConfirmacao,
   definirStatusConsulta,
   dispensarAvisoFeriado,
@@ -50,6 +51,7 @@ import { situacaoLancamento } from "@/lib/financeiro/situacao";
 import { AnotacoesSessao } from "./AnotacoesSessao";
 import { ObservacaoConsulta } from "./ObservacaoConsulta";
 import { ExcluirConsultaCancelada } from "./ExcluirConsultaCancelada";
+import { TrocarModalidade } from "./TrocarModalidade";
 import { agendaHref, type ItemConsulta } from "./tipos";
 
 type Props = {
@@ -204,9 +206,17 @@ export function PainelConsulta({
                 {dataLongaBR(c.inicio)} · {horaBR(c.inicio)}–{horaBR(c.fim)}
               </span>
             </span>
-            <span className="flex items-center gap-2">
-              <Modal className="size-4 text-slate-500" aria-hidden />
-              {c.modalidade === "online" ? "Online" : "Presencial"}
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="flex items-center gap-2">
+                <Modal className="size-4 text-slate-500" aria-hidden />
+                {c.modalidade === "online" ? "Online" : "Presencial"}
+              </span>
+              {c.status !== "cancelada" && (
+                <TrocarModalidade
+                  para={c.modalidade === "online" ? "presencial" : "online"}
+                  action={trocarModalidade.bind(null, c.id, c.modalidade === "online" ? "presencial" : "online", aquiHref)}
+                />
+              )}
             </span>
             {observacoes && <ObservacaoConsulta texto={observacoes} />}
           </div>

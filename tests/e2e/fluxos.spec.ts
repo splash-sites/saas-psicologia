@@ -485,6 +485,30 @@ test("consulta cancelada: excluir com confirmação; com anotações não deixa"
   await expect(painel.getByRole("button", { name: "Excluir consulta" })).toBeEnabled();
 });
 
+test("painel da consulta: mudar de presencial para online e voltar", async () => {
+  // A consulta das 10:00 de amanhã (teste "agendar consulta") é presencial.
+  const { data: c } = await admin
+    .from("consultas")
+    .select("id")
+    .eq("paciente_id", pacienteUrl.split("/").pop()!)
+    .eq("modalidade", "presencial")
+    .gte("inicio", `${amanha}T13:00:00Z`)
+    .lt("inicio", `${amanha}T13:00:01Z`)
+    .single();
+  await page.goto(`/agenda?consulta=${c!.id}`);
+  const painel = page.getByRole("dialog");
+  await painel.getByRole("button", { name: "Mudar para online" }).click();
+  await expect(painel.getByRole("button", { name: "Mudar para presencial" })).toBeVisible();
+  await expect(painel).toContainText("Online");
+  const { data: online } = await admin.from("consultas").select("modalidade").eq("id", c!.id).single();
+  expect(online!.modalidade).toBe("online");
+
+  await painel.getByRole("button", { name: "Mudar para presencial" }).click();
+  await expect(painel.getByRole("button", { name: "Mudar para online" })).toBeVisible();
+  const { data: volta } = await admin.from("consultas").select("modalidade").eq("id", c!.id).single();
+  expect(volta!.modalidade).toBe("presencial");
+});
+
 test("prontuário em PDF baixa direto da página do paciente", async () => {
   await page.goto(pacienteUrl);
   const download = page.waitForEvent("download");

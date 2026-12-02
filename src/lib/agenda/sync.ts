@@ -128,6 +128,9 @@ export async function sincronizarConsulta(
     inicio: c.inicio,
     fim: c.fim,
     online: c.modalidade === "online",
+    // Presencial: tira o Meet que a consulta tinha quando era online (o PATCH
+    // mantém a conferência se conferenceData não vier; 2026-12-02).
+    tirarMeet: true,
     convidadoEmail,
     notificar,
   };

@@ -111,7 +111,7 @@ describe("Meet no evento (0047)", () => {
 
   it("desligado: tira o Meet que o evento tinha (conferenceData null)", () => {
     expect(corpoEvento({ ...base, online: false, tirarMeet: true }, true).conferenceData).toBeNull();
-    // Consultas não mandam tirarMeet: nada muda para elas.
+    // Sem tirarMeet, o corpo não mexe na conferência.
     expect(corpoEvento({ ...base, online: false }, true).conferenceData).toBeUndefined();
   });
 

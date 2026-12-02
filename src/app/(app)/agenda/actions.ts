@@ -469,6 +469,37 @@ export async function marcarSessaoNaoRealizada(
   redirect("/evolucoes/pendentes");
 }
 
+/**
+ * Atalho do painel (2026-12-02): troca online ↔ presencial sem abrir o Editar.
+ * Só esta sessão (numa série, as outras ficam). O Google é atualizado: online
+ * ganha o Meet, presencial perde; o convidado recebe a atualização.
+ */
+export async function trocarModalidade(
+  id: string,
+  modalidade: "online" | "presencial",
+  voltar: string,
+  _formData: FormData,
+): Promise<void> {
+  const { supabase, user } = await requirePsicologa();
+  if (modalidade !== "online" && modalidade !== "presencial") redirect(destinoSeguro(voltar));
+
+  const { data: alterados } = await supabase
+    .from("consultas")
+    .update({ modalidade })
+    .eq("id", id)
+    .neq("status", "cancelada")
+    .neq("modalidade", modalidade)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (alterados?.length) await sincronizarConsulta(supabase, user.id, id);
+
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath(`/agenda/${id}`);
+  redirect(destinoSeguro(voltar));
+}
+
 /** Confirmação manual: a psicóloga registra que o paciente confirmou. */
 export async function definirConfirmacao(
   id: string,
