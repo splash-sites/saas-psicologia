@@ -299,6 +299,68 @@ export async function remarcarConsulta(
   return { ok: true };
 }
 
+/**
+ * Excluir de vez uma consulta cancelada (2026-12-02, decisão do usuário): some
+ * da agenda, do Painel e da ficha, sem desfazer. No banco é soft delete
+ * (`deleted_at`), como paciente e lançamento: consulta nunca é apagada
+ * fisicamente. Recusa se houver algo ligado a ela — anotações para a sessão,
+ * evolução registrada pela consulta ou lançamento financeiro ativo (a cobrança
+ * que o cancelamento arquivou não conta) —, para nada clínico ou financeiro
+ * sumir por tabela. O evento no Google já saiu quando ela foi cancelada.
+ */
+export async function excluirConsultaCancelada(
+  id: string,
+  voltar: string,
+): Promise<{ error: string } | void> {
+  const { supabase } = await requirePsicologa();
+
+  const { data: c } = await supabase
+    .from("consultas")
+    .select("id, status, anotacoes_sessao")
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!c) return { error: "Consulta não encontrada." };
+  if (c.status !== "cancelada") return { error: "Só dá para excluir consulta cancelada." };
+
+  const motivo = await motivoParaNaoExcluir(supabase, id, c.anotacoes_sessao);
+  if (motivo) return { error: motivo };
+
+  const { data: alterados, error } = await supabase
+    .from("consultas")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "cancelada")
+    .is("deleted_at", null)
+    .select("id");
+  if (error) {
+    return { error: await mensagemErroEscrita(supabase, error, "Não foi possível excluir a consulta.") };
+  }
+  if (!alterados?.length) return { error: "Consulta não encontrada." };
+
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath("/pacientes");
+  redirect(destinoSeguro(voltar));
+}
+
+async function motivoParaNaoExcluir(
+  supabase: Awaited<ReturnType<typeof requirePsicologa>>["supabase"],
+  id: string,
+  anotacoes: string | null,
+): Promise<string | null> {
+  if (anotacoes) {
+    return "Tem anotações para a sessão. Leve para a próxima sessão ou apague o texto antes de excluir.";
+  }
+  const [{ count: evolucoes }, { count: pagamentos }] = await Promise.all([
+    supabase.from("evolucoes").select("id", { count: "exact", head: true }).eq("consulta_id", id).is("deleted_at", null),
+    supabase.from("pagamentos").select("id", { count: "exact", head: true }).eq("consulta_id", id).is("deleted_at", null),
+  ]);
+  if (evolucoes) return "Tem evolução registrada para esta sessão.";
+  if (pagamentos) return "Tem lançamento financeiro ligado a esta sessão. Cancele ou arquive o pagamento antes.";
+  return null;
+}
+
 export async function cancelarConsulta(
   id: string,
   escopo: "esta" | "serie",

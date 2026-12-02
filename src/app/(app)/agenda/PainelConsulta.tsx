@@ -49,6 +49,7 @@ import { PagamentoDaConsulta } from "./PagamentoDaConsulta";
 import { situacaoLancamento } from "@/lib/financeiro/situacao";
 import { AnotacoesSessao } from "./AnotacoesSessao";
 import { ObservacaoConsulta } from "./ObservacaoConsulta";
+import { ExcluirConsultaCancelada } from "./ExcluirConsultaCancelada";
 import { agendaHref, type ItemConsulta } from "./tipos";
 
 type Props = {
@@ -447,6 +448,22 @@ export function PainelConsulta({
                 Cancelar esta e as próximas da série
               </button>
             </form>
+          )}
+          {c.status === "cancelada" && (
+            <ExcluirConsultaCancelada
+              key={c.id}
+              consultaId={c.id}
+              voltar={fecharHref}
+              bloqueio={
+                anotacoes.texto
+                  ? "Tem anotações para a sessão: leve para a próxima ou apague o texto antes."
+                  : pagamento
+                    ? "Tem pagamento registrado para esta sessão."
+                    : c.evolucaoId
+                      ? "Tem evolução registrada nesta data."
+                      : null
+              }
+            />
           )}
           <Link
             href={`/agenda/${c.id}`}

@@ -428,6 +428,53 @@ test("agenda: arrastar a consulta remarca depois de confirmar; horário ocupado 
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+test("consulta cancelada: excluir com confirmação; com anotações não deixa", async () => {
+  const pacienteId = pacienteUrl.split("/").pop()!;
+  const { data: dono } = await admin.from("pacientes").select("psicologa_id").eq("id", pacienteId).single();
+  const nova = async (hora: string, anotacoes: string | null) => {
+    const inicio = new Date(`${amanha}T${hora}:00-03:00`);
+    const { data, error } = await admin
+      .from("consultas")
+      .insert({
+        psicologa_id: dono!.psicologa_id,
+        paciente_id: pacienteId,
+        inicio: inicio.toISOString(),
+        fim: new Date(inicio.getTime() + 50 * 60_000).toISOString(),
+        modalidade: "online",
+        status: "cancelada",
+        anotacoes_sessao: anotacoes,
+      })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    return data!.id as string;
+  };
+  const comAnotacao = await nova("12:00", "retomar o tema");
+  const livre = await nova("13:00", null);
+
+  await page.goto(`/agenda?consulta=${comAnotacao}`);
+  const painel = page.getByRole("dialog");
+  await expect(painel.getByRole("button", { name: "Excluir consulta" })).toBeDisabled();
+  await expect(painel).toContainText("Tem anotações para a sessão");
+
+  await page.goto(`/agenda?consulta=${livre}`);
+  await painel.getByRole("button", { name: "Excluir consulta" }).click();
+  const confirmar = painel.getByRole("alertdialog");
+  await expect(confirmar).toContainText("Não dá para desfazer");
+  await confirmar.getByRole("button", { name: "Voltar" }).click();
+  await painel.getByRole("button", { name: "Excluir consulta" }).click();
+  await confirmar.getByRole("button", { name: "Excluir", exact: true }).click();
+  await page.waitForURL((u) => u.pathname === "/agenda" && !u.searchParams.has("consulta"));
+  await expect(page.getByRole("link", { name: /^13:00–13:50, Maria da Silva/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^12:00–12:50, Maria da Silva/ })).toHaveCount(1);
+  const { data: arquivada } = await admin.from("consultas").select("deleted_at").eq("id", livre).single();
+  expect(arquivada!.deleted_at).not.toBeNull();
+
+  // Endereço antigo do painel não abre mais a consulta excluída.
+  await page.goto(`/agenda?consulta=${livre}`);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("prontuário em PDF baixa direto da página do paciente", async () => {
   await page.goto(pacienteUrl);
   const download = page.waitForEvent("download");
