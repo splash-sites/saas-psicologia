@@ -1,7 +1,7 @@
 # Backup diário (Cloudflare R2)
 
 O Supabase no plano grátis não faz backup, e o do Pro não copia o Storage. Todo
-dia às 03:00 (Brasília) o GitHub Actions (`.github/workflows/backup.yml`) roda
+dia às 03:17 (Brasília) o GitHub Actions (`.github/workflows/backup.yml`) roda
 `backup.sh`:
 
 1. `pg_dump` dos schemas `public` e `auth` (contas, senhas cifradas, prontuário, tudo);

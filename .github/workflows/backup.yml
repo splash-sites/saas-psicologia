@@ -8,7 +8,9 @@ name: Backup
 
 on:
   schedule:
-    - cron: "0 6 * * *" # 03:00 em Brasília
+    # Minuto quebrado: na hora cheia o GitHub atrasa ou descarta agendamentos
+    # (a 1ª execução, 2026-12-02 06:00 UTC, não rodou).
+    - cron: "17 6 * * *" # 03:17 em Brasília
   workflow_dispatch:
 
 permissions:
