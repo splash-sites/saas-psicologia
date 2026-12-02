@@ -64,8 +64,8 @@ describe("impedimento", () => {
 
 describe("foraDoAtendimento", () => {
   it("avisa dia desligado e horário fora", () => {
-    expect(foraDoAtendimento(HORARIO_PADRAO, 0, 600, 50)).toMatch(/não atende/);
-    expect(foraDoAtendimento(HORARIO_PADRAO, 3, 7 * 60 + 30, 50)).toMatch(/08:00–20:00/);
+    expect(foraDoAtendimento(HORARIO_PADRAO, 0, 600, 50)).toBe("Domingo está fora do seu horário de atendimento. Dá para remarcar mesmo assim.");
+    expect(foraDoAtendimento(HORARIO_PADRAO, 3, 7 * 60 + 30, 50)).toBe("Fora do seu horário de atendimento de quarta (08:00–20:00). Dá para remarcar mesmo assim.");
     expect(foraDoAtendimento(HORARIO_PADRAO, 3, 19 * 60 + 30, 50)).toMatch(/Fora/);
     expect(foraDoAtendimento(HORARIO_PADRAO, 3, 19 * 60 + 10, 50)).toBeNull();
   });

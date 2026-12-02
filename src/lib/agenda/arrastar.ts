@@ -5,7 +5,7 @@
 
 import { BR_OFFSET } from "./datas";
 import { sobrepoe } from "./overlap";
-import { paraHora, paraMinutos, type HorarioDia } from "./horarioAtendimento";
+import { NOMES_DIA, paraHora, paraMinutos, type HorarioDia } from "./horarioAtendimento";
 
 export const ENCAIXE_MIN = 15;
 
@@ -70,9 +70,11 @@ export function impedimento(p: {
  */
 export function foraDoAtendimento(horario: HorarioDia[], dow: number, minuto: number, duracaoMin: number): string | null {
   const h = horario.find((x) => x.dia === dow);
-  if (!h || !h.ativo) return "Você não atende neste dia (horário de atendimento).";
+  if (!h || !h.ativo) {
+    return `${NOMES_DIA[dow]} está fora do seu horário de atendimento. Dá para remarcar mesmo assim.`;
+  }
   if (minuto < paraMinutos(h.inicio) || minuto + duracaoMin > paraMinutos(h.fim)) {
-    return `Fora do seu horário de atendimento (${h.inicio}–${h.fim}).`;
+    return `Fora do seu horário de atendimento de ${NOMES_DIA[dow].toLowerCase()} (${h.inicio}–${h.fim}). Dá para remarcar mesmo assim.`;
   }
   return null;
 }
