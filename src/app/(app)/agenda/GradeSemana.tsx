@@ -26,6 +26,9 @@ import {
 } from "./tipos";
 import { IconesConsulta } from "./IconesConsulta";
 import { HorarioVago } from "./MenuNovo";
+import { ArrasteConsultas, type ConsultaArrastavel } from "./ArrasteConsultas";
+import { podeArrastar } from "@/lib/agenda/arrastar";
+import type { HorarioDia } from "@/lib/agenda/horarioAtendimento";
 
 const HORA_PX = 60;
 const DIA_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -46,6 +49,8 @@ type Props = {
   aniversarios: Map<string, ItemAniversario[]>;
   faixa: { de: number; ate: number };
   params: ParamsAgenda;
+  /** Horário de atendimento (0044): só para o aviso ao remarcar arrastando. */
+  horario: HorarioDia[];
 };
 
 // Grade semanal (tablet/desktop): horas no eixo vertical, um bloco por
@@ -63,6 +68,7 @@ export function GradeSemana({
   aniversarios,
   faixa,
   params,
+  horario,
 }: Props) {
   const horas = Array.from({ length: faixa.ate - faixa.de }, (_, i) => faixa.de + i);
   const altura = horas.length * HORA_PX;
@@ -77,6 +83,30 @@ export function GradeSemana({
     const b = Math.min(minutosNoDiaBR(inicio) + duracao, minFim);
     return { top: px(a) + 1, height: Math.max(px(b) - px(a) - 3, 24) };
   };
+
+  // Arrastar e soltar (2026-12-02): agendadas que ainda não terminaram.
+  const agora = new Date(agoraISO);
+  const arrastaveis: ConsultaArrastavel[] = [];
+  const ocupados: { id?: string; inicio: string; fim: string }[] = [];
+  for (const cs of consultasPorDia.values()) {
+    for (const c of cs) {
+      if (c.status === "cancelada") continue;
+      ocupados.push({ id: c.id, inicio: c.inicio, fim: c.fim });
+      if (podeArrastar(c, agora)) {
+        arrastaveis.push({
+          id: c.id,
+          inicio: c.inicio,
+          fim: c.fim,
+          nome: c.paciente?.nome ?? "Paciente",
+          emSerie: Boolean(c.serie_id),
+          confirmada: Boolean(c.confirmada_em),
+        });
+      }
+    }
+  }
+  for (const bs of bloqueiosPorDia.values()) for (const b of bs) ocupados.push({ inicio: b.inicio, fim: b.fim });
+  const arrastavel = new Set(arrastaveis.map((c) => c.id));
+  const rotulosFeriado = Object.fromEntries([...feriados].map(([d, f]) => [d, rotuloFeriado(f)]));
 
   const cols = `3.5rem repeat(${dias.length}, minmax(0, 1fr))`;
   const fundoDia = (dia: string) =>
@@ -167,7 +197,18 @@ export function GradeSemana({
         </div>
       )}
 
-      <div className="grid" style={{ gridTemplateColumns: cols, height: altura }}>
+      <ArrasteConsultas
+        className="grid"
+        style={{ gridTemplateColumns: cols, height: altura }}
+        horaPx={HORA_PX}
+        minIni={minIni}
+        minFim={minFim}
+        arrastaveis={arrastaveis}
+        ocupados={ocupados}
+        diasBloqueados={[...diasBloqueados.keys()]}
+        feriados={rotulosFeriado}
+        horario={horario}
+      >
         <div className="relative">
           {horas.map((h) => (
             <span
@@ -200,6 +241,7 @@ export function GradeSemana({
           return (
             <div
               key={dia}
+              data-dia={dia}
               className={`relative border-l border-[#EEF3F1] ${fundoDia(dia)}`}
               style={{ backgroundImage: LINHAS_GRADE }}
             >
@@ -262,7 +304,10 @@ export function GradeSemana({
                     scroll={false}
                     prefetch={false}
                     aria-label={`${horaBR(c.inicio)}–${horaBR(c.fim)}, ${nome}, ${ESTADO_VISUAL_LABEL[c.estado]}`}
-                    className={`absolute z-20 flex flex-col justify-center gap-0.5 overflow-hidden rounded-[10px] border px-[9px] py-1.5 transition-shadow hover:shadow-md ${
+                    data-arrastar={arrastavel.has(c.id) ? c.id : undefined}
+                    draggable={false}
+                    title={arrastavel.has(c.id) ? "Clique para abrir ou arraste para remarcar" : undefined}
+                    className={`absolute z-20 flex flex-col justify-center gap-0.5 overflow-hidden rounded-[10px] border px-[9px] py-1.5 transition-shadow hover:shadow-md ${arrastavel.has(c.id) ? "cursor-grab" : ""} ${
                       BLOCO_ESTADO[c.estado]
                     } ${selecionada ? "ring-2 ring-[#0F766E] ring-offset-1" : ""}`}
                     style={{
@@ -305,7 +350,7 @@ export function GradeSemana({
             </div>
           );
         })}
-      </div>
+      </ArrasteConsultas>
     </div>
   );
 }

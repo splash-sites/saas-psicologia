@@ -325,6 +325,11 @@ const casos = [
   [ag, "criarConsulta", () => [vazio, fd({ paciente_id: A.paciente, data: dia(1), hora: "09:00", duracao_min: 50, modalidade: "online", recorrencia: "nenhuma", ocorrencias: 1 })], "conflito"],
   [ag, "atualizarConsulta", () => [A.consulta, vazio, fd({ data: dia(1), hora: "09:30", duracao_min: 50, modalidade: "presencial", status: "agendada" })], "ok"],
   [ag, "definirConfirmacao", () => [A.consulta, true, "/agenda", fd({})], "ok"],
+  [ag, "remarcarConsulta", () => [A.consulta, dia(5), "15:15"], "ok (arrastar)"],
+  [ag, "remarcarConsulta", () => [A.consulta, dia(3), "10:00"], "conflito"],
+  [ag, "remarcarConsulta", () => [A.consulta, dia(-1), "15:00"], "passado"],
+  [ag, "remarcarConsulta", () => [A.consultaPassada, dia(5), "17:00"], "sessão passada"],
+  [ag, "remarcarConsulta", () => [A.consulta, dia(5), "25:00"], "validação"],
   [ag, "salvarAnotacoesSessao", () => [A.consulta, vazio, fd({ anotacoes_sessao: "retomar o tema do trabalho" })], "ok"],
   [ag, "salvarAnotacoesSessao", () => [A.consulta, vazio, fd({ anotacoes_sessao: "a".repeat(20001) })], "validação"],
   [ag, "levarAnotacaoParaProxima", () => [A.consulta, vazio, fd({})], "ok"],
@@ -460,6 +465,7 @@ const cruzadas = [
   [pac, "excluirPaciente", () => [B.paciente, fd({})]],
   [ag, "atualizarConsulta", () => [B.consulta, vazio, fd({ data: dia(1), hora: "16:00", duracao_min: 50, modalidade: "online", status: "agendada" })]],
   [ag, "cancelarConsulta", () => [B.consulta, "esta", fd({})]],
+  [ag, "remarcarConsulta", () => [B.consulta, dia(5), "18:00"]],
   [ag, "atualizarBloqueio", () => [B.bloqueio, vazio, fd({ data: dia(2), hora_inicio: "12:00", hora_fim: "13:00", motivo: "HACK", online: "on", cancelar_consultas: "on" })]],
   [ag, "excluirBloqueio", () => [B.bloqueio, fd({})]],
   [ag, "salvarAnotacoesSessao", () => [B.consulta, vazio, fd({ anotacoes_sessao: "HACK" })]],
@@ -484,7 +490,7 @@ for (const [arq, nome, args] of cruzadas) {
   const r = await chamarAction(id, args(), { cookie: cA2 });
   // Formulários de edição/criação devem avisar; ações de 1 clique só voltam
   // pra lista (clique duplo legítimo também não altera nada).
-  const deveAvisar = ["atualizarPaciente", "salvarAnamnese", "atualizarConsulta", "marcarComoPago", "criarConsulta", "criarPagamento", "salvarAnotacoesSessao", "levarAnotacaoParaProxima", "importarSessoes", "registrarPagamentoConsulta"].includes(nome);
+  const deveAvisar = ["atualizarPaciente", "salvarAnamnese", "atualizarConsulta", "marcarComoPago", "criarConsulta", "criarPagamento", "salvarAnotacoesSessao", "levarAnotacaoParaProxima", "importarSessoes", "registrarPagamentoConsulta", "remarcarConsulta"].includes(nome);
   registrar("ACTION A→B", nome, (x) => x.status < 500 && (!deveAvisar || /inválido|não encontrad/.test(x.retorno ?? "")), r);
 }
 

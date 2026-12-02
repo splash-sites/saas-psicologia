@@ -360,6 +360,74 @@ test("horário vago: menu com Novo evento; evento com link, painel, editar e rem
   await admin.from("psicologas").update({ link_atendimento_online: null }).eq("id", dono!.psicologa_id);
 });
 
+test("agenda: arrastar a consulta remarca depois de confirmar; horário ocupado recusa; clique ainda abre o painel", async () => {
+  const pacienteId = pacienteUrl.split("/").pop()!;
+  const { data: dono } = await admin.from("pacientes").select("psicologa_id").eq("id", pacienteId).single();
+  const inicio = new Date(`${amanha}T16:00:00-03:00`);
+  const { data: c, error } = await admin
+    .from("consultas")
+    .insert({
+      psicologa_id: dono!.psicologa_id,
+      paciente_id: pacienteId,
+      inicio: inicio.toISOString(),
+      fim: new Date(inicio.getTime() + 50 * 60_000).toISOString(),
+      modalidade: "online",
+      confirmada_em: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+
+  const d = new Date(`${amanha}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  // A grade inteira (08:00–20:00) na tela: o mouse precisa alcançar origem e destino.
+  await page.setViewportSize({ width: 1366, height: 1200 });
+  await page.goto(`/agenda?semana=${d.toISOString().slice(0, 10)}`);
+
+  // Arrasta 75 px para baixo (1 px = 1 min na grade): 16:00 → 17:15.
+  const arrastar = async (rotulo: RegExp, dy: number) => {
+    const caixa = (await page.getByRole("link", { name: rotulo }).boundingBox())!;
+    const x = caixa.x + caixa.width / 2;
+    const y = caixa.y + 10;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + dy / 2, { steps: 5 });
+    await page.mouse.move(x, y + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await arrastar(/^16:00–16:50, Maria da Silva/, 75);
+  const confirmar = page.getByRole("dialog", { name: "Remarcar consulta" });
+  await expect(confirmar).toContainText("17:15–18:05");
+  await expect(confirmar).toContainText("confirmação do paciente");
+  // Voltar não muda nada.
+  await confirmar.getByRole("button", { name: "Voltar" }).click();
+  await expect(confirmar).toHaveCount(0);
+  const { data: igual } = await admin.from("consultas").select("inicio").eq("id", c!.id).single();
+  expect(new Date(igual!.inicio).getTime()).toBe(inicio.getTime());
+
+  await arrastar(/^16:00–16:50, Maria da Silva/, 75);
+  await confirmar.getByRole("button", { name: "Remarcar" }).click();
+  await expect(confirmar).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^17:15–18:05, Maria da Silva/ })).toBeVisible();
+  const { data: movida } = await admin.from("consultas").select("inicio, fim, confirmada_em").eq("id", c!.id).single();
+  expect(new Date(movida!.inicio).getTime()).toBe(new Date(`${amanha}T17:15:00-03:00`).getTime());
+  expect(new Date(movida!.fim).getTime() - new Date(movida!.inicio).getTime()).toBe(50 * 60_000);
+  expect(movida!.confirmada_em).toBeNull();
+
+  // Para cima da sessão das 19:00 (do teste do pagamento adiantado): recusa sem perguntar.
+  await arrastar(/^17:15–18:05, Maria da Silva/, 105);
+  await expect(page.getByRole("status").filter({ hasText: "Não remarcada: horário ocupado." })).toBeVisible();
+  await expect(confirmar).toHaveCount(0);
+
+  // Clique simples continua abrindo o painel da consulta.
+  await page.getByRole("link", { name: /^17:15–18:05, Maria da Silva/ }).click();
+  await page.waitForURL(`**consulta=${c!.id}**`);
+
+  await admin.from("consultas").update({ status: "cancelada" }).eq("id", c!.id);
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 test("prontuário em PDF baixa direto da página do paciente", async () => {
   await page.goto(pacienteUrl);
   const download = page.waitForEvent("download");

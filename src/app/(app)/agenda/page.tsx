@@ -32,6 +32,7 @@ import { marcosDoDia } from "@/lib/agenda/marcos";
 import { CabecalhoPagina } from "@/components/CabecalhoPagina";
 import { NavegacaoPeriodo } from "@/components/NavegacaoPeriodo";
 import { GradeSemana } from "./GradeSemana";
+import { horarioDaConta } from "@/lib/agenda/horarioAtendimento";
 import { DiaLista } from "./DiaLista";
 import { linkDaConsulta, linkDoEvento } from "@/lib/agenda/linkOnline";
 import { PainelConsulta } from "./PainelConsulta";
@@ -146,6 +147,7 @@ export default async function AgendaPage({
     { data: psicologa },
     { data: nascimentosRaw },
     { data: eventoRaw },
+    { data: horarioRaw },
   ] = await Promise.all([
       supabase
         .from("consultas")
@@ -189,6 +191,8 @@ export default async function AgendaPage({
             .eq("id", eventoSel)
             .maybeSingle()
         : Promise.resolve({ data: null }),
+      // Horário de atendimento (0044): aviso ao remarcar arrastando.
+      supabase.from("horarios_atendimento").select("dia_semana, ativo, inicio, fim"),
     ]);
 
   const rows = (consultasRaw ?? []) as unknown as ConsultaRow[];
@@ -468,6 +472,7 @@ export default async function AgendaPage({
           aniversarios={aniversarios}
           faixa={faixa}
           params={params}
+          horario={horarioDaConta(horarioRaw as Parameters<typeof horarioDaConta>[0])}
         />
       </div>
       <div className="md:hidden">

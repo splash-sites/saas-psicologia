@@ -223,6 +223,82 @@ export async function atualizarConsulta(
   redirect(`/agenda/${id}`);
 }
 
+/**
+ * Arrastar e soltar na grade (2026-12-02): muda só dia e horário de uma
+ * consulta agendada que ainda não terminou, para um horário que ainda não
+ * começou, mantendo a duração. Numa série, só esta sessão. Mesmas regras do
+ * Editar: conflito recusa, remarcar desfaz a confirmação do paciente e o
+ * Google Agenda é atualizado (o convidado recebe o aviso de remarcação).
+ */
+export async function remarcarConsulta(
+  id: string,
+  data: string,
+  hora: string,
+): Promise<{ ok: true } | { error: string }> {
+  const { supabase, user } = await requirePsicologa();
+
+  if (
+    typeof id !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(data) ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)
+  ) {
+    return { error: "Horário inválido." };
+  }
+  const inicio = brWallTimeToDate(data, hora);
+  if (Number.isNaN(inicio.getTime())) return { error: "Horário inválido." };
+
+  const { data: atual } = await supabase
+    .from("consultas")
+    .select("inicio, fim, status")
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!atual) return { error: "Consulta não encontrada." };
+
+  const agora = Date.now();
+  if (atual.status !== "agendada" || new Date(atual.fim).getTime() <= agora) {
+    return { error: "Só dá para arrastar consulta agendada que ainda não terminou." };
+  }
+  if (inicio.getTime() <= agora) {
+    return { error: "Esse horário já passou." };
+  }
+  const duracao = new Date(atual.fim).getTime() - new Date(atual.inicio).getTime();
+  const fim = new Date(inicio.getTime() + duracao);
+  if (inicio.getTime() === new Date(atual.inicio).getTime()) return { ok: true };
+
+  const conflitos = await slotsEmConflito(supabase, [{ inicio, fim }], id);
+  if (conflitos.length > 0) {
+    return { error: "Conflito de horário com outra consulta ou evento." };
+  }
+
+  const { data: alterados, error } = await supabase
+    .from("consultas")
+    .update({
+      inicio: inicio.toISOString(),
+      fim: fim.toISOString(),
+      confirmada_em: null,
+    })
+    .eq("id", id)
+    .eq("status", "agendada")
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) {
+    if (error.code === "23P01") {
+      return { error: "Conflito de horário com outra consulta." };
+    }
+    return { error: await mensagemErroEscrita(supabase, error, "Não foi possível remarcar a consulta.") };
+  }
+  if (!alterados?.length) return { error: "Consulta não encontrada." };
+
+  await sincronizarConsulta(supabase, user.id, id);
+
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath(`/agenda/${id}`);
+  return { ok: true };
+}
+
 export async function cancelarConsulta(
   id: string,
   escopo: "esta" | "serie",
