@@ -473,6 +473,16 @@ test("consulta cancelada: excluir com confirmação; com anotações não deixa"
   // Endereço antigo do painel não abre mais a consulta excluída.
   await page.goto(`/agenda?consulta=${livre}`);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // "Levar para a próxima sessão" move o texto: a cancelada fica livre para excluir.
+  await page.goto(`/agenda?consulta=${comAnotacao}`);
+  await painel.getByRole("button", { name: /^Levar para a próxima sessão/ }).click();
+  await page.waitForURL((u) => u.searchParams.has("consulta") && u.searchParams.get("consulta") !== comAnotacao);
+  await expect(page.getByRole("dialog")).toContainText("retomar o tema");
+  const { data: origem } = await admin.from("consultas").select("anotacoes_sessao").eq("id", comAnotacao).single();
+  expect(origem!.anotacoes_sessao).toBeNull();
+  await page.goto(`/agenda?consulta=${comAnotacao}`);
+  await expect(painel.getByRole("button", { name: "Excluir consulta" })).toBeEnabled();
 });
 
 test("prontuário em PDF baixa direto da página do paciente", async () => {

@@ -590,6 +590,16 @@ export async function levarAnotacaoParaProxima(
   if (error) return { error: await mensagemErroEscrita(supabase, error, "Não foi possível levar as anotações.") };
   if (!alterados?.length) return { error: "Próxima sessão não encontrada." };
 
+  // Move (2026-12-02, decisão do usuário): a sessão cancelada/falta fica sem o
+  // texto e pode ser excluída. Só depois de gravar na próxima — se isto falhar,
+  // o texto fica nas duas, nunca se perde. Só apaga se o texto não mudou.
+  await supabase
+    .from("consultas")
+    .update({ anotacoes_sessao: null })
+    .eq("id", origem.id)
+    .eq("anotacoes_sessao", origem.anotacoes_sessao as string)
+    .is("deleted_at", null);
+
   revalidatePath("/agenda");
   redirect(`/agenda?semana=${segundaDaSemana(new Date(proxima.inicio))}&consulta=${proxima.id}`);
 }
