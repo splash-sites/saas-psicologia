@@ -14,6 +14,7 @@ import {
   type Indicadores,
 } from "@/lib/admin/usuarios";
 import { CabecalhoPagina } from "@/components/CabecalhoPagina";
+import { HORAS_BACKUP_ATRASADO, horasDesde, ultimoBackup, type UltimoBackup } from "@/lib/backup/github";
 
 export const metadata = { title: "Visão geral" };
 
@@ -25,9 +26,10 @@ function dataCurta(iso: string): string {
 export default async function VisaoGeral() {
   await exigirAdmin();
   const admin = createAdminClient();
-  const [{ data, error }, { data: espacoRaw }] = await Promise.all([
+  const [{ data, error }, { data: espacoRaw }, backup] = await Promise.all([
     admin.rpc("admin_indicadores"),
     admin.rpc("admin_espaco_documentos"),
+    ultimoBackup(),
   ]);
   const espaco = (espacoRaw as { usado: number; arquivos: number; contas: number; cota_conta: number }[] | null)?.[0];
   if (error || !data) {
@@ -47,6 +49,7 @@ export default async function VisaoGeral() {
   return (
     <div className="flex flex-col gap-6">
       <CabecalhoPagina titulo="Visão geral" descricao={`${ind.total} contas no total.`} />
+      <EstadoBackup backup={backup} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Numero
@@ -146,6 +149,39 @@ export default async function VisaoGeral() {
       )}
     </div>
   );
+}
+
+// Último backup que deu certo (GitHub Actions → R2). Atrasado em vermelho.
+function EstadoBackup({ backup }: { backup: UltimoBackup }) {
+  if (!backup.ok) {
+    return (
+      <p className="alert alert-error">
+        {backup.motivo === "sem_token"
+          ? "Backup: GITHUB_BACKUP_TOKEN não configurado — não dá para conferir nem disparar o backup diário."
+          : "Backup: não foi possível consultar o GitHub agora."}
+      </p>
+    );
+  }
+  if (!backup.quando) {
+    return <p className="alert alert-error">Backup: nenhuma execução bem-sucedida encontrada no GitHub.</p>;
+  }
+  const horas = horasDesde(backup.quando);
+  const quando = new Date(backup.quando).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (horas > HORAS_BACKUP_ATRASADO) {
+    return (
+      <p className="alert alert-error">
+        Backup atrasado: o último que deu certo foi em {quando} (há {Math.floor(horas)} h). Rode em GitHub → Actions
+        → Backup → Run workflow e veja o que falhou.
+      </p>
+    );
+  }
+  return <p className="text-sm text-slate-600">Último backup: {quando} (há {Math.floor(horas)} h).</p>;
 }
 
 function Numero({ rotulo, valor, sub }: { rotulo: string; valor: string; sub: string }) {

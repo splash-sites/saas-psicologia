@@ -12,6 +12,7 @@ const PUBLIC_PATHS = [
   "/api/asaas/webhook",
   // Cron da Vercel: chega sem sessão e se autentica pelo CRON_SECRET.
   "/api/cron/lancamentos",
+  "/api/cron/backup",
   // Login com Google: chega sem sessão (é ele que cria a sessão).
   "/api/google/login",
 ];
