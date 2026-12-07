@@ -49,7 +49,7 @@ import { linkDaConsulta } from "@/lib/agenda/linkOnline";
 import { escopoTemCalendar, integracaoGoogleConfigurada } from "@/lib/google/calendar";
 import { ConectarGoogleButton } from "@/app/(app)/configuracoes/ConectarGoogleButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { HoraAgora, MinutosAte } from "@/components/Relogio";
+import { MinutosAte } from "@/components/Relogio";
 import { marcosDoDia } from "@/lib/agenda/marcos";
 import { resumoFinanceiroMes } from "@/lib/financeiro/resumo";
 import { EstadoVazio } from "@/components/EstadoVazio";
@@ -63,9 +63,10 @@ import { aniversariantesPorDia, mensagemAniversario, type PacienteNascimento } f
 
 export const metadata = { title: "Painel" };
 
-// Layout de 2026-12-07 (canvas "Main" e "Celular" do usuário): Hoje e Próximos
-// dias à esquerda, "A fazer" à direita; no celular, Hoje → A fazer → Próximos
-// dias. Regras e consultas iguais às de antes — só a organização mudou.
+// Layout de 2026-12-07 (canvas "Main" e "Celular" do usuário, com ajustes):
+// Hoje e Próximos dias à esquerda; à direita um cartão por assunto (evoluções
+// pendentes, lembretes, pagamentos em aberto, aniversários); no celular, Hoje →
+// esses cartões → Próximos dias. Regras e consultas iguais às de antes — só a organização mudou.
 
 type PacienteRef = { id: string; nome: string };
 
@@ -110,12 +111,15 @@ function unico<T>(v: T | T[] | null): T | null {
 }
 
 const DIAS_PROXIMOS = 7;
+/** Próximos dias: amanhã (com as consultas) e os dois seguintes. */
+const DIAS_PROXIMOS_LISTA = 3;
 const MAX_PENDENTES_LISTADAS = 3;
 const MAX_LEMBRETES_LISTADOS = 3;
 const SEMANA_CURTA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 // Visual do canvas.
 const CARTAO = "rounded-2xl border border-[#DFEBE7] bg-white";
+const TITULO_CARTAO = "text-[17px] font-bold sm:text-lg";
 const LINK_ACAO = "font-semibold text-[#0F766E] hover:text-[#12302B]";
 const BOTAO_LINHA =
   "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border px-3.5 text-[13px] font-semibold sm:min-h-[38px]";
@@ -344,20 +348,14 @@ export default async function DashboardPage() {
   };
 
   // Próximos dias: uma linha por dia, com quantas e a partir de que horas.
-  const proximosDias = Array.from({ length: DIAS_PROXIMOS }, (_, i) => {
+  const proximosDias = Array.from({ length: DIAS_PROXIMOS_LISTA }, (_, i) => {
     const chave = addDias(hoje, i + 1);
-    const lista = futuras.filter((c) => dataChaveBR(c.inicio) === chave);
     return {
       chave,
-      n: lista.length,
-      primeira: lista[0]?.inicio,
+      lista: futuras.filter((c) => dataChaveBR(c.inicio) === chave),
       href: agendaHref({ semana: segundaDaSemana(new Date(meioDia(chave))), dia: chave }),
     };
   });
-
-  // Linha vermelha de "agora": antes da primeira consulta do dia que ainda não começou.
-  const indiceAgora = consultasDoDia.findIndex((c) => new Date(c.inicio) > agora);
-  const posicaoAgora = indiceAgora === -1 ? consultasDoDia.length : indiceAgora;
 
   const listaAniversarios = aniversarios.size > 0 && (
     <section aria-label="Aniversários" className={`${CARTAO} overflow-hidden`}>
@@ -512,8 +510,8 @@ export default async function DashboardPage() {
           </Link>
         </div>
 
-        {/* Computador: Hoje e Próximos dias à esquerda (2/3), A fazer à direita
-            (1/3). Celular: Hoje → A fazer → Próximos dias → Aniversários. */}
+        {/* Computador: Hoje e Próximos dias à esquerda (2/3), cartões à direita
+            (1/3). Celular: Hoje → cartões → Próximos dias → Aniversários. */}
         <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
           {/* ------------------------------------------------------- Hoje */}
           <section id="hoje" aria-label="Hoje" className={`${CARTAO} scroll-mt-4 overflow-hidden lg:col-start-1 lg:row-start-1`}>
@@ -551,7 +549,7 @@ export default async function DashboardPage() {
               </div>
             ) : (
               <ul>
-                {consultasDoDia.map((c, i) => {
+                {consultasDoDia.map((c) => {
                   const pac = unico(c.pacientes);
                   const estado = estadoSessao(c.inicio, c.fim, agora);
                   const visual = estadoVisual(c, agora);
@@ -605,7 +603,6 @@ export default async function DashboardPage() {
 
                   return (
                     <li key={c.id}>
-                      {i === posicaoAgora && <LinhaAgora inicialISO={agoraISO} />}
                       <div
                         className={`flex gap-3 border-t border-[#EEF3F1] px-4 py-3 sm:items-center sm:gap-3.5 sm:px-5 ${
                           cancelada ? "opacity-70" : ""
@@ -660,148 +657,125 @@ export default async function DashboardPage() {
                     </li>
                   );
                 })}
-                {posicaoAgora === consultasDoDia.length && (
-                  <li>
-                    <LinhaAgora inicialISO={agoraISO} />
-                  </li>
-                )}
               </ul>
             )}
           </section>
 
-          {/* ---------------------------------------------------- A fazer */}
+          {/* --------------------------------- Coluna da direita: um cartão por assunto */}
           <div className="flex flex-col gap-4 sm:gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-            <aside aria-label="A fazer" className={`${CARTAO} overflow-hidden`}>
-              <h2 className="px-4 pb-1 pt-3.5 text-[17px] font-bold sm:px-[18px] sm:pb-1.5 sm:pt-4 sm:text-lg">A fazer</h2>
-
-              {/* Evoluções pendentes */}
-              <div className="flex flex-col gap-1.5 px-4 pb-3 pt-2 sm:gap-2 sm:px-[18px] sm:pb-3.5 sm:pt-2.5">
-                <span className="flex items-center justify-between gap-2">
-                  <Link href="/evolucoes/pendentes" className="text-sm font-bold hover:opacity-80">
-                    Evoluções pendentes
-                  </Link>
-                  {pendentesTotal > 0 && <span className={PILULA_CREME}>{pendentesTotal}</span>}
-                </span>
-                {pendentesTotal === 0 ? (
-                  <Feito texto="Evoluções em dia" />
-                ) : pendentes.length === 0 ? (
-                  <p className="text-[13px] text-[#4A5F5A]">Todas com mais de {DIAS_PENDENCIA} dias.</p>
-                ) : (
-                  <ul className="flex flex-col">
-                    {pendentes.slice(0, MAX_PENDENTES_LISTADAS).map((c) => {
-                      const pac = unico(c.pacientes);
-                      if (!pac) return null;
-                      return (
-                        <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 sm:py-1.5">
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate text-sm font-semibold" data-sensivel>
-                              {pac.nome}
-                            </span>
-                            <span className="text-xs text-[#4A5F5A]">{rotuloPassado(c.inicio)}</span>
+            {/* Evoluções pendentes */}
+            <section aria-label="Evoluções pendentes" className={`${CARTAO} flex flex-col gap-1.5 px-4 pb-3 pt-3.5 sm:gap-2 sm:px-[18px] sm:pb-3.5 sm:pt-4`}>
+              <span className="flex items-center justify-between gap-2">
+                <h2 className={TITULO_CARTAO}>
+                  <Link href="/evolucoes/pendentes" className="hover:opacity-80">Evoluções pendentes</Link>
+                </h2>
+                {pendentesTotal > 0 && <span className={PILULA_CREME}>{pendentesTotal}</span>}
+              </span>
+              {pendentesTotal === 0 ? (
+                <Feito texto="Evoluções em dia" />
+              ) : pendentes.length === 0 ? (
+                <p className="text-[13px] text-[#4A5F5A]">Todas com mais de {DIAS_PENDENCIA} dias.</p>
+              ) : (
+                <ul className="flex flex-col">
+                  {pendentes.slice(0, MAX_PENDENTES_LISTADAS).map((c) => {
+                    const pac = unico(c.pacientes);
+                    if (!pac) return null;
+                    return (
+                      <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 sm:py-1.5">
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-sm font-semibold" data-sensivel>
+                            {pac.nome}
                           </span>
-                          <Link
-                            href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
-                            className="inline-flex min-h-11 flex-none items-center rounded-lg px-2.5 text-sm font-bold text-[#0F766E] hover:bg-[#F2FAF8] sm:min-h-9 sm:text-[13px]"
-                          >
-                            Registrar
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {pendentesTotal > 0 && (
-                  <Link
-                    href="/evolucoes/pendentes"
-                    className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}
+                          <span className="text-xs text-[#4A5F5A]">{rotuloPassado(c.inicio)}</span>
+                        </span>
+                        <Link
+                          href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
+                          className="inline-flex min-h-11 flex-none items-center rounded-lg px-2.5 text-sm font-bold text-[#0F766E] hover:bg-[#F2FAF8] sm:min-h-9 sm:text-[13px]"
+                        >
+                          Registrar
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {pendentesTotal > 0 && (
+                <Link href="/evolucoes/pendentes" className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}>
+                  Ver todas as {pendentesTotal}
+                </Link>
+              )}
+            </section>
+
+            {/* Lembretes para enviar */}
+            <section aria-label="Lembretes para enviar" className={`${CARTAO} flex flex-col gap-1.5 px-4 py-3.5 sm:gap-2 sm:px-[18px] sm:py-4`}>
+              <span className="flex items-center justify-between gap-2">
+                <h2 className={TITULO_CARTAO}>
+                  <Link href="/lembretes" className="hover:opacity-80">Lembretes para enviar</Link>
+                </h2>
+                {lembretesAEnviar > 0 && (
+                  <span
+                    className={lembretesAtrasados > 0 ? PILULA_PESSEGO : PILULA_CINZA}
+                    title={lembretesAtrasados > 0 ? `${lembretesAtrasados} atrasado${lembretesAtrasados === 1 ? "" : "s"}` : undefined}
                   >
-                    Ver todas as {pendentesTotal}
-                  </Link>
+                    {lembretesAEnviar}
+                  </span>
                 )}
-              </div>
-
-              {/* Lembretes */}
-              <div className="flex flex-col gap-1.5 border-t border-[#E6EEEB] px-4 py-3 sm:gap-2 sm:px-[18px] sm:py-3.5">
-                <span className="flex items-center justify-between gap-2">
-                  <Link href="/lembretes" className="text-sm font-bold hover:opacity-80">
-                    Lembretes para enviar
-                  </Link>
-                  {lembretesAEnviar > 0 && (
-                    <span
-                      className={lembretesAtrasados > 0 ? PILULA_PESSEGO : PILULA_CINZA}
-                      title={lembretesAtrasados > 0 ? `${lembretesAtrasados} atrasado${lembretesAtrasados === 1 ? "" : "s"}` : undefined}
-                    >
-                      {lembretesAEnviar}
-                    </span>
-                  )}
-                </span>
-                {lembretesAEnviar === 0 ? (
-                  <Feito texto="Lembretes enviados" />
-                ) : (
-                  <>
-                    <ul className="flex flex-col">
-                      {lembretesListados.map(({ c, pac, href }) => (
-                        <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 first:border-t-0 sm:py-1.5">
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate text-sm font-semibold" data-sensivel>
-                              {pac.nome}
-                            </span>
-                            <span className="text-xs text-[#4A5F5A]">{rotuloFuturo(c.inicio)}</span>
+              </span>
+              {lembretesAEnviar === 0 ? (
+                <Feito texto="Lembretes enviados" />
+              ) : (
+                <>
+                  <ul className="flex flex-col">
+                    {lembretesListados.map(({ c, pac, href }) => (
+                      <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 sm:py-1.5">
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-sm font-semibold" data-sensivel>
+                            {pac.nome}
                           </span>
-                          {href && (
-                            <EnviarWhatsAppButton
-                              href={href}
-                              consultaId={c.id}
-                              enviado={false}
-                              rotulo="Enviar"
-                              className="inline-flex min-h-11 flex-none items-center rounded-[10px] border border-[#B9E0D8] bg-[#F2FAF8] px-3.5 text-sm font-bold text-[#0B3F3A] hover:bg-[#DCF0EC] disabled:opacity-50 sm:min-h-9 sm:px-2.5 sm:text-[13px]"
-                            />
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    {lembretesAEnviar > lembretesListados.length && (
-                      <Link href="/lembretes" className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}>
-                        Ver todos os {lembretesAEnviar}
-                      </Link>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Pagamentos em aberto (mesma regra dos "atrasados" de antes) */}
-              <Link
-                href="/financeiro/a-receber?aba=tudo&atrasados=1"
-                className="flex items-center justify-between gap-2 border-t border-[#E6EEEB] px-4 pb-3.5 pt-3 hover:bg-[#F9FBFA] sm:flex-col sm:items-stretch sm:gap-1.5 sm:px-[18px] sm:pb-4 sm:pt-3.5"
-              >
-                <span className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                  <span className="text-sm font-bold">Pagamentos em aberto</span>
-                  <span className="text-[13px] text-[#3D524D] sm:hidden" data-sensivel>
-                    {atrasados > 0
-                      ? `${formatarBRL(atrasadosValor)} em ${atrasados} ${atrasados === 1 ? "sessão" : "sessões"}`
-                      : "Nada em aberto"}
-                  </span>
-                  {atrasados > 0 && (
-                    <span className="hidden sm:block">
-                      <span className={PILULA_PESSEGO}>{atrasados}</span>
-                    </span>
+                          <span className="text-xs text-[#4A5F5A]">{rotuloFuturo(c.inicio)}</span>
+                        </span>
+                        {href && (
+                          <EnviarWhatsAppButton
+                            href={href}
+                            consultaId={c.id}
+                            enviado={false}
+                            rotulo="Enviar"
+                            className="inline-flex min-h-11 flex-none items-center rounded-[10px] border border-[#B9E0D8] bg-[#F2FAF8] px-3.5 text-sm font-bold text-[#0B3F3A] hover:bg-[#DCF0EC] disabled:opacity-50 sm:min-h-9 sm:px-2.5 sm:text-[13px]"
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {lembretesAEnviar > lembretesListados.length && (
+                    <Link href="/lembretes" className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}>
+                      Ver todos os {lembretesAEnviar}
+                    </Link>
                   )}
-                </span>
+                </>
+              )}
+            </section>
+
+            {/* Pagamentos em aberto (mesma regra dos "atrasados" de antes) */}
+            <Link
+              href="/financeiro/a-receber?aba=tudo&atrasados=1"
+              aria-label="Pagamentos em aberto"
+              className={`${CARTAO} flex flex-col gap-1.5 px-4 py-3.5 hover:border-[#B9E0D8] sm:px-[18px] sm:py-4`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <h2 className={TITULO_CARTAO}>Pagamentos em aberto</h2>
                 {atrasados > 0 ? (
-                  <span className="sm:hidden">
-                    <span className={PILULA_PESSEGO}>{atrasados}</span>
-                  </span>
+                  <span className={PILULA_PESSEGO}>{atrasados}</span>
                 ) : (
-                  <Check className="size-4 text-[#0F766E] sm:hidden" aria-hidden />
+                  <Check className="size-4 text-[#0F766E]" aria-hidden />
                 )}
-                <span className="hidden text-[13px] text-[#3D524D] sm:block" data-sensivel>
-                  {atrasados > 0
-                    ? `${formatarBRL(atrasadosValor)} em ${atrasados} ${atrasados === 1 ? "sessão" : "sessões"}`
-                    : "Nada em aberto"}
-                </span>
-                <span className="hidden text-[13px] font-semibold text-[#0F766E] sm:block">Ver a receber</span>
-              </Link>
-            </aside>
+              </span>
+              <span className="text-[13px] text-[#3D524D]" data-sensivel>
+                {atrasados > 0
+                  ? `${formatarBRL(atrasadosValor)} em ${atrasados} ${atrasados === 1 ? "sessão" : "sessões"}`
+                  : "Nada em aberto"}
+              </span>
+              <span className="text-[13px] font-semibold text-[#0F766E]">Ver a receber</span>
+            </Link>
 
             <div className="hidden lg:block">{listaAniversarios}</div>
           </div>
@@ -815,22 +789,49 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <ul>
-              {proximosDias.map((d) => (
-                <li key={d.chave}>
+              {proximosDias.map((d, i) => (
+                <li key={d.chave} className="border-t border-[#EEF3F1]">
                   <Link
                     href={d.href}
-                    className="flex min-h-12 items-center gap-3 border-t border-[#EEF3F1] px-4 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5 sm:py-3"
+                    className="flex min-h-12 items-center gap-3 px-4 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5 sm:py-3"
                   >
                     <span className="w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]">
-                      {d.chave === addDias(hoje, 1) ? "Amanhã" : diaCurto(d.chave)}
+                      {i === 0 ? "Amanhã" : diaCurto(d.chave)}
                     </span>
-                    <span className={`flex-1 text-[13px] sm:text-sm ${d.n ? "" : "text-[#4A5F5A]"}`}>
-                      {d.n
-                        ? `${d.n} consulta${d.n === 1 ? "" : "s"} · a partir das ${horaBR(d.primeira!)}`
+                    <span className={`flex-1 text-[13px] sm:text-sm ${d.lista.length ? "" : "text-[#4A5F5A]"}`}>
+                      {d.lista.length
+                        ? `${d.lista.length} consulta${d.lista.length === 1 ? "" : "s"} · a partir das ${horaBR(d.lista[0].inicio)}`
                         : "Nenhuma consulta"}
                     </span>
                     <ChevronRight className="size-4 text-[#4A5F5A]" aria-hidden />
                   </Link>
+                  {/* Amanhã: as consultas do dia. */}
+                  {i === 0 && d.lista.length > 0 && (
+                    <ul className="flex flex-col pb-2">
+                      {d.lista.map((c) => {
+                        const pac = unico(c.pacientes);
+                        return (
+                          <li key={c.id}>
+                            <Link
+                              href={`/agenda?consulta=${c.id}`}
+                              className="flex min-h-10 items-center gap-3 px-4 py-1.5 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5"
+                            >
+                              <span className="w-[88px] flex-none text-[13px] font-semibold text-[#3D524D] sm:w-[92px]">
+                                {horaBR(c.inicio)}–{horaBR(c.fim)}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-sensivel>
+                                {pac?.nome ?? "Paciente"}
+                              </span>
+                              <span className="flex flex-none items-center gap-1.5 text-xs text-[#4A5F5A]">
+                                <span className="hidden sm:inline">{MODALIDADE_LABEL[c.modalidade]}</span>
+                                <EstadoBadge estado={estadoVisual(c, agora)} />
+                              </span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
@@ -846,18 +847,6 @@ export default async function DashboardPage() {
 function saudacao(agora: Date): string {
   const h = Number(horaBR(agora.toISOString()).slice(0, 2));
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
-}
-
-function LinhaAgora({ inicialISO }: { inicialISO: string }) {
-  return (
-    <div className="flex items-center gap-2 px-4 py-0.5 sm:px-5" aria-label="Agora">
-      <span className="w-11 flex-none text-xs font-bold text-[#B42318] sm:w-12">
-        <HoraAgora inicialISO={inicialISO} />
-      </span>
-      <span aria-hidden className="size-2 flex-none rounded-full bg-[#D92D20]" />
-      <span aria-hidden className="h-0.5 flex-1 bg-[#D92D20]" />
-    </div>
-  );
 }
 
 function Feito({ texto }: { texto: string }) {
@@ -896,20 +885,20 @@ function Indicador({
   return (
     <Link
       href={href}
-      className="flex flex-col gap-0.5 rounded-[14px] border border-[#DFEBE7] bg-white px-3.5 py-3 hover:border-[#B9E0D8] sm:gap-1.5 sm:rounded-2xl sm:px-[18px] sm:py-4"
+      className="flex flex-col gap-0.5 rounded-[14px] border border-[#DFEBE7] bg-white px-3.5 py-2.5 hover:border-[#B9E0D8] sm:gap-1 sm:rounded-2xl sm:px-4 sm:py-3"
     >
       <span className="flex items-center justify-between text-xs text-[#4A5F5A] sm:text-[13px]">
         {rotulo}
         <ChevronRight className="hidden size-4 sm:block" aria-hidden />
       </span>
       {valor === null ? (
-        <span className="flex items-center gap-1.5 text-lg font-bold text-[#0F766E] sm:text-xl">
-          <Check className="size-5" aria-hidden />
+        <span className="flex items-center gap-1.5 text-base font-bold text-[#0F766E] sm:text-lg">
+          <Check className="size-4" aria-hidden />
           Tudo em dia
         </span>
       ) : (
         <span
-          className={`text-[20px] font-bold sm:text-[26px] ${destaque ? tom : "text-[#12302B]"}`}
+          className={`text-lg font-bold sm:text-[22px] ${destaque ? tom : "text-[#12302B]"}`}
           data-sensivel={sensivel || undefined}
         >
           {valor}
