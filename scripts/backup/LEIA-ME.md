@@ -42,9 +42,10 @@ apagar objetos com prefixo `diario/` depois de 30 dias; em R2 → Manage API tok
 
 Depois: Actions → Backup → Run workflow, e conferir o arquivo no R2.
 
-**Disparo pela Vercel (o agendamento do GitHub não é garantido — não disparou em 02/12 nem em 03/12):**
-o cron `/api/cron/backup` (`vercel.json`, ~04:30 de Brasília) consulta a última execução bem-sucedida e,
-se não houve nas últimas 20 h, dispara o workflow. Precisa na Vercel (Production) de `CRON_SECRET` e de
+**Disparo pela Vercel (o agendamento do GitHub não é garantido — não disparou em 02/12 nem em 03/12,
+e em 05/12 e 06/12 rodou com 9 h de atraso, às 12:43):** o cron `/api/cron/backup` (`vercel.json`,
+~18:30 de Brasília) consulta a última execução bem-sucedida e, se não houve backup naquele dia
+(data de Brasília), dispara o workflow. Precisa na Vercel (Production) de `CRON_SECRET` e de
 `GITHUB_BACKUP_TOKEN`: GitHub → Settings (do seu perfil) → Developer settings → Personal access tokens →
 Fine-grained tokens → Generate new token; Resource owner `splash-sites`; Only select repositories →
 `saas-psicologia`; Repository permissions → **Actions: Read and write** (nada mais). O `/admin` mostra o

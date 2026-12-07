@@ -66,3 +66,8 @@ export async function dispararBackup(): Promise<boolean> {
 export function horasDesde(iso: string, agora = Date.now()): number {
   return (agora - new Date(iso).getTime()) / 3_600_000;
 }
+
+/** Data (AAAA-MM-DD) em Brasília. */
+export function diaEmBrasilia(quando: string | number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(quando));
+}

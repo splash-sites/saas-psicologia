@@ -18,6 +18,7 @@ function githubCom(ultimaExecucao: string | null, statusDisparo = 204) {
 
 describe("cron do backup", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -32,20 +33,25 @@ describe("cron do backup", () => {
     expect(chamadas).toHaveLength(0);
   });
 
-  it("não dispara se o backup já rodou nas últimas 20 h", async () => {
+  it("não dispara se já houve backup hoje (data de Brasília)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T21:30:00Z")); // 18:30 em Brasília
     vi.stubEnv("CRON_SECRET", "certo");
     vi.stubEnv("GITHUB_BACKUP_TOKEN", "t");
-    const chamadas = githubCom(new Date(Date.now() - 2 * 3_600_000).toISOString());
+    const chamadas = githubCom("2026-12-07T03:30:00Z"); // 00:30 em Brasília
     const { GET } = await import("@/app/api/cron/backup/route");
     const r = await GET(pedido("certo"));
     expect(await r.json()).toMatchObject({ disparado: false });
     expect(chamadas.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("dispara se o último backup é antigo ou não existe", async () => {
+  it("dispara se o último backup é de ontem (mesmo com menos de 24 h) ou não existe", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T21:30:00Z")); // 18:30 em Brasília
     vi.stubEnv("CRON_SECRET", "certo");
     vi.stubEnv("GITHUB_BACKUP_TOKEN", "t");
-    for (const ultima of [new Date(Date.now() - 30 * 3_600_000).toISOString(), null]) {
+    // 06/12 às 23:59 em Brasília (já 07/12 em UTC) e 06/12 às 12:43
+    for (const ultima of ["2026-12-07T02:59:00Z", "2026-12-06T15:43:22Z", null]) {
       const chamadas = githubCom(ultima);
       const { GET } = await import("@/app/api/cron/backup/route");
       const r = await GET(pedido("certo"));

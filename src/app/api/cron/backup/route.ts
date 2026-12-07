@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { tokenValido } from "@/lib/asaas/webhook";
-import { dispararBackup, horasDesde, ultimoBackup } from "@/lib/backup/github";
+import { diaEmBrasilia, dispararBackup, ultimoBackup } from "@/lib/backup/github";
 
-// Cron diário da Vercel (vercel.json): garante o backup do dia disparando o
-// workflow do GitHub, cujo agendamento próprio falha às vezes. Se o GitHub já
-// rodou nas últimas 20 h, não dispara de novo.
+// Cron diário da Vercel (vercel.json, fim da tarde): garante o backup do dia
+// disparando o workflow do GitHub, cujo agendamento próprio às vezes não roda
+// ou roda horas atrasado. Se já houve backup hoje (data de Brasília), não dispara.
 export async function GET(request: Request) {
   const segredo = process.env.CRON_SECRET;
   const recebido = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   }
 
   const ultimo = await ultimoBackup();
-  if (ultimo.ok && ultimo.quando && horasDesde(ultimo.quando) < 20) {
+  if (ultimo.ok && ultimo.quando && diaEmBrasilia(ultimo.quando) === diaEmBrasilia(Date.now())) {
     return NextResponse.json({ disparado: false, motivo: "já rodou hoje" });
   }
   if (!(await dispararBackup())) {
