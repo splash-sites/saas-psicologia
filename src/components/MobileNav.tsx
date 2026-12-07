@@ -26,7 +26,7 @@ export function MobileNav({ email }: { email: string }) {
   }, [aberto]);
 
   return (
-    <div className="md:hidden">
+    <div className="lg:hidden">
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4">
         <Link href="/dashboard" aria-label="Gradatim — ir para o painel" className="rounded">
           <Logo className="h-7 w-auto" />
