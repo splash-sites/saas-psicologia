@@ -62,6 +62,7 @@ export async function criarEvolucao(
 
   revalidatePath(`/pacientes/${pacienteId}`);
   revalidatePath(`/pacientes/${pacienteId}/evolucoes`);
+  revalidatePath("/dashboard");
   redirect(`/pacientes/${pacienteId}/evolucoes/${data.id}`);
 }
 

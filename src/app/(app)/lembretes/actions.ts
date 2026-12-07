@@ -38,5 +38,6 @@ export async function marcarLembreteEnviado(
   if (error) return { ok: false };
 
   revalidatePath("/lembretes");
+  revalidatePath("/dashboard");
   return { ok: true };
 }

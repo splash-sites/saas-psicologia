@@ -7,10 +7,15 @@ export function EnviarWhatsAppButton({
   href,
   consultaId,
   enviado,
+  rotulo,
+  className,
 }: {
   href: string;
   consultaId: string;
   enviado: boolean;
+  /** Painel: "Enviar", com o visual do cartão "A fazer". */
+  rotulo?: string;
+  className?: string;
 }) {
   const [pending, startTransition] = useTransition();
 
@@ -26,12 +31,13 @@ export function EnviarWhatsAppButton({
         });
       }}
       className={
-        enviado
+        className ??
+        (enviado
           ? "btn btn-outline btn-sm disabled:opacity-50"
-          : "btn btn-success-outline btn-sm disabled:opacity-50"
+          : "btn btn-success-outline btn-sm disabled:opacity-50")
       }
     >
-      {enviado ? "Enviar de novo" : "Enviar no WhatsApp"}
+      {rotulo ?? (enviado ? "Enviar de novo" : "Enviar no WhatsApp")}
     </button>
   );
 }

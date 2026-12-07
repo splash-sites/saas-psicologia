@@ -4,11 +4,9 @@ import { redirect } from "next/navigation";
 import {
   Cake,
   CalendarCheck,
-  CalendarClock,
   CalendarPlus,
   Check,
   ChevronRight,
-  FileText,
   MessageCircle,
   Receipt,
   UserPlus,
@@ -23,6 +21,8 @@ import {
 } from "@/lib/agenda/types";
 import { estadoVisual, exigeEvolucao } from "@/lib/agenda/grade";
 import { EstadoBadge, classeFaixaFeriado } from "@/app/(app)/agenda/estilos";
+import { agendaHref } from "@/app/(app)/agenda/tipos";
+import { EnviarWhatsAppButton } from "@/app/(app)/lembretes/EnviarWhatsAppButton";
 import {
   addDias,
   dataBR,
@@ -31,6 +31,7 @@ import {
   diaAlvoLembrete,
   horaBR,
   intervaloDiaBR,
+  segundaDaSemana,
   BR_OFFSET,
 } from "@/lib/agenda/datas";
 import {
@@ -42,13 +43,13 @@ import {
 } from "@/lib/agenda/estado";
 import { formatarBRL } from "@/lib/financeiro/types";
 import { mesAtual, primeiroDia, ultimoDia } from "@/lib/financeiro/mes";
-import { primeiroNome } from "@/lib/lembretes/template";
-import { whatsappLink } from "@/lib/pacientes/whatsapp";
+import { primeiroNome, renderizarLembrete } from "@/lib/lembretes/template";
+import { whatsappLink, whatsappLinkComTexto } from "@/lib/pacientes/whatsapp";
 import { linkDaConsulta } from "@/lib/agenda/linkOnline";
 import { escopoTemCalendar, integracaoGoogleConfigurada } from "@/lib/google/calendar";
 import { ConectarGoogleButton } from "@/app/(app)/configuracoes/ConectarGoogleButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { MinutosAte } from "@/components/Relogio";
+import { HoraAgora, MinutosAte } from "@/components/Relogio";
 import { marcosDoDia } from "@/lib/agenda/marcos";
 import { resumoFinanceiroMes } from "@/lib/financeiro/resumo";
 import { EstadoVazio } from "@/components/EstadoVazio";
@@ -59,9 +60,12 @@ import { mostrarAvisoTermos } from "@/lib/termos";
 import { feriadosDaPsicologa } from "@/lib/feriados";
 import { avisoDaProxima, proximasSessoes } from "@/lib/agenda/feriadoProxima";
 import { aniversariantesPorDia, mensagemAniversario, type PacienteNascimento } from "@/lib/aniversario";
-import { whatsappLinkComTexto } from "@/lib/pacientes/whatsapp";
 
 export const metadata = { title: "Painel" };
+
+// Layout de 2026-12-07 (canvas "Main" e "Celular" do usuário): Hoje e Próximos
+// dias à esquerda, "A fazer" à direita; no celular, Hoje → A fazer → Próximos
+// dias. Regras e consultas iguais às de antes — só a organização mudou.
 
 type PacienteRef = { id: string; nome: string };
 
@@ -82,6 +86,8 @@ type ConsultaPainel = {
   lembretes: { consulta_inicio: string }[] | null;
 };
 
+type PrefLembrete = { antecedencia_horas: number; mensagem_template: string | null };
+
 type ContextoPainel = {
   nome: string | null;
   created_at: string;
@@ -90,7 +96,7 @@ type ContextoPainel = {
   feriados_uf: string | null;
   mostrar_feriados: boolean;
   mensagem_aniversario: string | null;
-  preferencias_lembrete: { antecedencia_horas: number } | { antecedencia_horas: number }[] | null;
+  preferencias_lembrete: PrefLembrete | PrefLembrete[] | null;
   google_oauth_tokens: { escopo: string | null } | { escopo: string | null }[] | null;
   cupom_avisos: AvisoCupomRow | AvisoCupomRow[] | null;
   assinaturas: { trial_fim: string } | { trial_fim: string }[] | null;
@@ -104,7 +110,21 @@ function unico<T>(v: T | T[] | null): T | null {
 }
 
 const DIAS_PROXIMOS = 7;
-const MAX_PROXIMOS = 8;
+const MAX_PENDENTES_LISTADAS = 3;
+const MAX_LEMBRETES_LISTADOS = 3;
+const SEMANA_CURTA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+// Visual do canvas.
+const CARTAO = "rounded-2xl border border-[#DFEBE7] bg-white";
+const LINK_ACAO = "font-semibold text-[#0F766E] hover:text-[#12302B]";
+const BOTAO_LINHA =
+  "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border px-3.5 text-[13px] font-semibold sm:min-h-[38px]";
+const BOTAO_NEUTRO = `${BOTAO_LINHA} border-[#C9D6D2] bg-white text-[#12302B] hover:bg-[#F2FAF8]`;
+const BOTAO_VERDE = `${BOTAO_LINHA} border-[#B9E0D8] bg-[#DCF0EC] text-[#0B3F3A] hover:bg-[#CDEAE4]`;
+const PILULA = "inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold";
+const PILULA_CREME = `${PILULA} border-[#EBD49A] bg-[#FBF2DC] text-[#5C460F]`;
+const PILULA_PESSEGO = `${PILULA} border-[#F1C2A8] bg-[#FCE6DA] text-[#7A2A0A]`;
+const PILULA_CINZA = `${PILULA} border-[#DDE6E3] bg-[#EEF2F1] text-[#3D524D]`;
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -124,12 +144,12 @@ export default async function DashboardPage() {
   // Lançamentos "a receber" das sessões que já passaram (0035), antes de ler.
   await gerarLancamentosDasSessoes(supabase);
 
-  // Tudo numa rodada só, em paralelo (antes: 15 consultas em 3 rodadas).
+  // Tudo numa rodada só, em paralelo.
   // - consultas: uma janela de DIAS_PENDENCIA dias atrás até DIAS_PROXIMOS à
   //   frente cobre hoje, próximos dias, pendências recentes e o dia-alvo dos
   //   lembretes (antecedência máxima é 168 h = 7 dias); separadas aqui no código.
   //   Os lembretes enviados vêm juntos (embed), sem segunda consulta.
-  // - contexto: nome, link fixo, antecedência do lembrete e escopo do Google.
+  // - contexto: nome, link fixo, preferências do lembrete e escopo do Google.
   const [
     { data: contextoRaw },
     { data: consultasRaw },
@@ -137,11 +157,12 @@ export default async function DashboardPage() {
     { count: pendentesTotalRaw },
     financeiro,
     { data: nascimentosRaw },
+    { data: atrasadosRaw },
   ] = await Promise.all([
     supabase
       .from("psicologas")
       .select(
-        "nome, created_at, termos_versao_vista, link_atendimento_online, feriados_uf, mostrar_feriados, mensagem_aniversario, preferencias_lembrete(antecedencia_horas), google_oauth_tokens(escopo), cupom_avisos(codigo, status, lido_em), assinaturas(trial_fim)",
+        "nome, created_at, termos_versao_vista, link_atendimento_online, feriados_uf, mostrar_feriados, mensagem_aniversario, preferencias_lembrete(antecedencia_horas, mensagem_template), google_oauth_tokens(escopo), cupom_avisos(codigo, status, lido_em), assinaturas(trial_fim)",
       )
       .eq("id", user.id)
       .maybeSingle(),
@@ -164,8 +185,8 @@ export default async function DashboardPage() {
       .is("deleted_at", null)
       .gte("data_sessao", addDias(hoje, -(DIAS_PENDENCIA + 1)))
       .limit(1000),
-    // Pendências de qualquer data (o card conta todas; a lista do painel só
-    // as dos últimos DIAS_PENDENCIA dias).
+    // Pendências de qualquer data (o contador mostra todas; a lista, só as dos
+    // últimos DIAS_PENDENCIA dias).
     supabase.rpc("consultas_sem_evolucao", {}, { count: "exact", head: true }),
     resumoFinanceiroMes(supabase, primeiroDia(mes), ultimoDia(mes), hoje),
     // Aniversários (item H): todos os pacientes com data, menos arquivados.
@@ -175,11 +196,21 @@ export default async function DashboardPage() {
       .is("deleted_at", null)
       .not("data_nascimento", "is", null)
       .limit(1000),
+    // Pagamentos em aberto: a mesma regra dos "atrasados" de antes (pendente
+    // com vencimento antes de hoje), agora também com o valor.
+    supabase
+      .from("pagamentos")
+      .select("valor")
+      .is("deleted_at", null)
+      .eq("status", "pendente")
+      .lt("vencimento", hoje)
+      .limit(1000),
   ]);
 
   const contexto = contextoRaw as ContextoPainel | null;
   const tokenGoogle = unico(contexto?.google_oauth_tokens ?? null);
-  const antecedencia = unico(contexto?.preferencias_lembrete ?? null)?.antecedencia_horas ?? 24;
+  const pref = unico(contexto?.preferencias_lembrete ?? null);
+  const antecedencia = pref?.antecedencia_horas ?? 24;
   const alvo = intervaloDiaBR(diaAlvoLembrete(agora, antecedencia));
 
   // Login em dois passos: a Agenda é conectada depois. Enquanto não estiver,
@@ -188,17 +219,16 @@ export default async function DashboardPage() {
     integracaoGoogleConfigurada() &&
     (!tokenGoogle || (tokenGoogle.escopo != null && !escopoTemCalendar(tokenGoogle.escopo)));
 
-  const todas = (consultasRaw ?? []) as unknown as ConsultaPainel[];
-  const consultasDoDia = todas
-    .filter((c) => c.inicio >= diaIni && c.inicio < diaFim)
-    .map((c) => ({ ...c, meet_link: linkDaConsulta(c, contexto?.link_atendimento_online) }));
+  const todas = ((consultasRaw ?? []) as unknown as ConsultaPainel[]).map((c) => ({
+    ...c,
+    meet_link: linkDaConsulta(c, contexto?.link_atendimento_online),
+  }));
+  const consultasDoDia = todas.filter((c) => c.inicio >= diaIni && c.inicio < diaFim);
   const consultasHoje = consultasDoDia.filter((c) => c.status !== "cancelada");
   const proximaHoje = consultasHoje.find(
     (c) => c.status === "agendada" && new Date(c.inicio) > agora,
   );
-  const proximas = todas
-    .filter((c) => c.status === "agendada" && c.inicio >= diaFim)
-    .slice(0, MAX_PROXIMOS);
+  const futuras = todas.filter((c) => c.status === "agendada" && c.inicio >= diaFim);
   // Sessões já encerradas (sem canceladas e faltas) nos últimos DIAS_PENDENCIA dias.
   const passadas = todas
     .filter(
@@ -225,8 +255,10 @@ export default async function DashboardPage() {
         )
       : new Map();
 
-  const { recebido, aReceber, atrasados } = financeiro;
+  const { recebido, aReceber } = financeiro;
   const previsto = recebido + aReceber;
+  const atrasadosValor = (atrasadosRaw ?? []).reduce((s, p) => s + Number(p.valor), 0);
+  const atrasados = Math.max(financeiro.atrasados, atrasadosRaw?.length ?? 0);
 
   const evolucaoPorConsulta = new Map<string, string>();
   const evolucaoPorPacienteDia = new Map<string, string>();
@@ -259,13 +291,28 @@ export default async function DashboardPage() {
       enviadoPara && new Date(enviadoPara).getTime() === new Date(c.inicio).getTime()
     );
   };
-  const lembretesDoAlvo = todas.filter(
-    (c) => c.status === "agendada" && c.inicio >= alvo.inicio && c.inicio < alvo.fim && semLembrete(c),
-  ).length;
-  const lembretesAtrasados = todas.filter(
+  const lembretesAtrasadosLista = todas.filter(
     (c) => c.status === "agendada" && new Date(c.inicio) > agora && c.inicio < alvo.inicio && semLembrete(c),
-  ).length;
-  const lembretesAEnviar = lembretesDoAlvo + lembretesAtrasados;
+  );
+  const lembretesDoAlvoLista = todas.filter(
+    (c) => c.status === "agendada" && c.inicio >= alvo.inicio && c.inicio < alvo.fim && semLembrete(c),
+  );
+  const lembretesAtrasados = lembretesAtrasadosLista.length;
+  const lembretesAEnviar = lembretesDoAlvoLista.length + lembretesAtrasados;
+  // Mesma mensagem e mesmo envio de 1 clique da tela Lembretes.
+  const lembretesListados = [...lembretesAtrasadosLista, ...lembretesDoAlvoLista]
+    .slice(0, MAX_LEMBRETES_LISTADOS)
+    .map((c) => {
+      const pac = unico(c.pacientes)!;
+      const mensagem = renderizarLembrete(pref?.mensagem_template, {
+        nome: pac.nome,
+        data: dataBR(c.inicio),
+        hora: horaBR(c.inicio),
+        modalidade: MODALIDADE_LABEL[c.modalidade].toLowerCase(),
+        link: c.modalidade === "online" ? c.meet_link : null,
+      });
+      return { c, pac, href: whatsappLinkComTexto(pac.telefone, mensagem) };
+    });
 
   const pendentes = consultasSemEvolucao(
     passadas,
@@ -275,417 +322,521 @@ export default async function DashboardPage() {
   // As duas contas usam a mesma regra; o max só protege de uma diferença de
   // momento entre as duas consultas.
   const pendentesTotal = Math.max(pendentesTotalRaw ?? 0, evolucoesPendentes);
-  const MAX_PENDENTES_LISTADAS = 6;
 
   const nome = contexto?.nome ? primeiroNome(contexto.nome) : "";
   const avisoCupom = unico(contexto?.cupom_avisos ?? null);
   const trialFim = unico(contexto?.assinaturas ?? null)?.trial_fim ?? null;
-  const proximaConsulta = proximas[0];
+  const proximaConsulta = futuras[0];
 
-  // Próximos dias agrupados por dia.
-  const proximasPorDia = new Map<string, ConsultaPainel[]>();
-  for (const c of proximas) {
-    const chave = dataChaveBR(c.inicio);
-    proximasPorDia.set(chave, [...(proximasPorDia.get(chave) ?? []), c]);
-  }
-  const rotuloPassado = (chave: string) =>
-    chave === hoje
-      ? "Hoje"
-      : chave === addDias(hoje, -1)
-        ? "Ontem"
-        : dataLongaBR(`${chave}T12:00:00${BR_OFFSET}`);
-  const rotuloDia = (chave: string) =>
-    chave === addDias(hoje, 1)
-      ? "Amanhã"
-      : dataLongaBR(`${chave}T12:00:00${BR_OFFSET}`);
+  const meioDia = (chave: string) => `${chave}T12:00:00${BR_OFFSET}`;
+  const semanaCurta = (chave: string) => SEMANA_CURTA[new Date(meioDia(chave)).getUTCDay()];
+  const diaCurto = (chave: string) => `${semanaCurta(chave)}, ${dataBR(meioDia(chave))}`;
+  const rotuloPassado = (iso: string) => {
+    const chave = dataChaveBR(iso);
+    if (chave === hoje) return `Hoje, ${horaBR(iso)}`;
+    if (chave === addDias(hoje, -1)) return `Ontem, ${horaBR(iso)}`;
+    return `${diaCurto(chave)} · ${horaBR(iso)}`;
+  };
+  const rotuloFuturo = (iso: string) => {
+    const chave = dataChaveBR(iso);
+    const dia = chave === hoje ? "Hoje" : chave === addDias(hoje, 1) ? "Amanhã" : diaCurto(chave);
+    return `${dia} · ${horaBR(iso)}`;
+  };
+
+  // Próximos dias: uma linha por dia, com quantas e a partir de que horas.
+  const proximosDias = Array.from({ length: DIAS_PROXIMOS }, (_, i) => {
+    const chave = addDias(hoje, i + 1);
+    const lista = futuras.filter((c) => dataChaveBR(c.inicio) === chave);
+    return {
+      chave,
+      n: lista.length,
+      primeira: lista[0]?.inicio,
+      href: agendaHref({ semana: segundaDaSemana(new Date(meioDia(chave))), dia: chave }),
+    };
+  });
+
+  // Linha vermelha de "agora": antes da primeira consulta do dia que ainda não começou.
+  const indiceAgora = consultasDoDia.findIndex((c) => new Date(c.inicio) > agora);
+  const posicaoAgora = indiceAgora === -1 ? consultasDoDia.length : indiceAgora;
+
+  const listaAniversarios = aniversarios.size > 0 && (
+    <section aria-label="Aniversários" className={`${CARTAO} overflow-hidden`}>
+      <h2 className="flex items-center gap-2 px-4 pb-1.5 pt-3.5 text-[17px] font-bold sm:px-[18px] sm:pt-4 sm:text-lg">
+        <Cake className="size-4 text-[#8A1F4C]" aria-hidden />
+        Aniversários
+      </h2>
+      <ul className="flex flex-col px-4 pb-3 sm:px-[18px]">
+        {[...aniversarios.entries()].flatMap(([dia, lista]) =>
+          lista.map((a) => {
+            const wa = whatsappLinkComTexto(a.telefone, mensagemAniversario(contexto?.mensagem_aniversario, a.nome));
+            return (
+              <li
+                key={`${dia}-${a.id}`}
+                className="flex items-center justify-between gap-2 border-t border-[#F1F5F4] py-2 first:border-t-0"
+              >
+                <Link href={`/pacientes/${a.id}`} className="flex min-w-0 flex-col hover:opacity-80">
+                  <span className="truncate text-sm font-semibold" data-sensivel>{a.nome}</span>
+                  <span className="text-xs text-[#4A5F5A]">
+                    {dia === hoje ? "Hoje" : dia === addDias(hoje, 1) ? "Amanhã" : diaCurto(dia)} · {a.idade} anos
+                  </span>
+                </Link>
+                {wa && (
+                  <a href={wa} target="_blank" rel="noopener noreferrer" className={`${BOTAO_NEUTRO} min-h-11 sm:min-h-9`}>
+                    <MessageCircle className="size-4" aria-hidden />
+                    Parabéns
+                  </a>
+                )}
+              </li>
+            );
+          }),
+        )}
+      </ul>
+    </section>
+  );
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className="flex w-full flex-col gap-4 font-display text-[#12302B] sm:gap-5">
       <AutoRefresh marcos={marcosDoDia(consultasDoDia, hoje)} />
 
-      <div>
-        <h1 className="text-xl font-semibold sm:text-2xl">
-          {saudacao(agora)}
-          {nome ? `, ${nome}` : ""}
-        </h1>
-        <p className="text-sm first-letter:uppercase text-slate-500">
-          {dataLongaBR(`${hoje}T12:00:00${BR_OFFSET}`)}
-        </p>
-        {feriadoHoje && (
-          <p className={`mt-2 w-fit rounded-md border px-2.5 py-1 text-sm font-medium ${classeFaixaFeriado(feriadoHoje.facultativo)}`}>
-            {feriadoHoje.facultativo ? "Hoje é ponto facultativo" : "Hoje é feriado"}: {feriadoHoje.nome}
+      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 sm:gap-5">
+        <header className="flex flex-col gap-0.5">
+          <h1 className="text-[22px] font-bold tracking-tight sm:text-[28px]">
+            {saudacao(agora)}
+            {nome ? `, ${nome}` : ""}
+          </h1>
+          <p className="text-sm text-[#4A5F5A] first-letter:uppercase sm:text-[15px]">
+            {dataLongaBR(meioDia(hoje))}
           </p>
-        )}
-      </div>
-
-      <AvisoSenhaFraca />
-
-      {mostrarAvisoTermos(hoje, contexto?.created_at ? dataChaveBR(contexto.created_at) : null, contexto?.termos_versao_vista ?? null) && (
-        <AvisoTermos />
-      )}
-
-      {avisoCupom && !avisoCupom.lido_em && (
-        <AvisoCupom codigo={avisoCupom.codigo} status={avisoCupom.status} trialFim={trialFim} />
-      )}
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Indicador
-          rotulo="Consultas hoje"
-          valor={String(consultasHoje.length)}
-          href="/agenda"
-          sub={
-            proximaHoje
-              ? `Próxima às ${horaBR(proximaHoje.inicio)}`
-              : consultasHoje.length > 0
-                ? "Nenhuma restante hoje"
-                : undefined
-          }
-        />
-        <Indicador
-          rotulo="Evoluções pendentes"
-          valor={pendentesTotal > 0 ? String(pendentesTotal) : null}
-          href="/evolucoes/pendentes"
-          destaque={pendentesTotal > 0 ? "amber" : undefined}
-          sub={
-            pendentesTotal === 0
-              ? undefined
-              : evolucoesPendentes > 0
-                ? `${evolucoesPendentes} nos últimos ${DIAS_PENDENCIA} dias`
-                : `Todas com mais de ${DIAS_PENDENCIA} dias`
-          }
-        />
-        <Indicador
-          rotulo="Lembretes a enviar"
-          valor={lembretesAEnviar > 0 ? String(lembretesAEnviar) : null}
-          href="/lembretes"
-          destaque={lembretesAtrasados > 0 ? "red" : lembretesAEnviar > 0 ? "amber" : undefined}
-          sub={lembretesAtrasados > 0 ? `${lembretesAtrasados} atrasado${lembretesAtrasados === 1 ? "" : "s"}` : undefined}
-        />
-        <Indicador
-          rotulo="Recebido no mês"
-          valor={formatarBRL(recebido)}
-          href="/financeiro"
-          destaque="green"
-          sensivel
-          sub={previsto > recebido ? `de ${formatarBRL(previsto)} previstos` : undefined}
-          progresso={previsto > 0 ? recebido / previsto : undefined}
-        />
-      </div>
-
-      {agendaPendente && (
-        <section className="flex flex-col gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium text-teal-900">Conecte sua Google Agenda</h2>
-            <p className="text-sm text-teal-900/80">
-              As consultas aparecem na sua agenda e as online ganham link do
-              Meet automaticamente. O app só cria e edita os eventos das
-              consultas; não lê o resto da sua agenda.
+          {feriadoHoje && (
+            <p className={`mt-2 w-fit rounded-md border px-2.5 py-1 text-sm font-medium ${classeFaixaFeriado(feriadoHoje.facultativo)}`}>
+              {feriadoHoje.facultativo ? "Hoje é ponto facultativo" : "Hoje é feriado"}: {feriadoHoje.nome}
             </p>
-          </div>
-          <div className="shrink-0">
-            <ConectarGoogleButton
-              label="Conectar Google Agenda"
-              clientId={process.env.GOOGLE_OAUTH_CLIENT_ID ?? ""}
-            />
-          </div>
-        </section>
-      )}
+          )}
+        </header>
 
-      <div className="flex flex-wrap gap-2">
-        <Link href="/agenda/nova" className="btn btn-primary">
-          <CalendarPlus className="size-4" aria-hidden />
-          Nova consulta
-        </Link>
-        <Link href="/pacientes/novo" className="btn btn-outline">
-          <UserPlus className="size-4" aria-hidden />
-          Novo paciente
-        </Link>
-        <Link href="/financeiro/novo" className="btn btn-outline">
-          <Receipt className="size-4" aria-hidden />
-          Novo lançamento
-        </Link>
-        {atrasados > 0 && (
-          <Link href="/financeiro" className="btn btn-outline text-red-700">
-            {atrasados} pagamento{atrasados === 1 ? "" : "s"} atrasado
-            {atrasados === 1 ? "" : "s"}
-          </Link>
+        <AvisoSenhaFraca />
+
+        {mostrarAvisoTermos(hoje, contexto?.created_at ? dataChaveBR(contexto.created_at) : null, contexto?.termos_versao_vista ?? null) && (
+          <AvisoTermos />
         )}
-      </div>
 
-      {pendentes.length > 0 && (
-        <section
-          id="pendentes"
-          className="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4"
-        >
-          <h2 className="font-medium text-amber-900">
-            Evoluções pendentes
-            <span className="ml-2 text-sm font-normal text-amber-800">
-              {pendentes.length} {pendentes.length === 1 ? "sessão" : "sessões"} sem
-              registro nos últimos {DIAS_PENDENCIA} dias
-            </span>
-          </h2>
-          <ul className="divide-y divide-amber-200 rounded-lg border border-amber-200 bg-white">
-            {pendentes.slice(0, MAX_PENDENTES_LISTADAS).map((c) => {
-              const pac = unico(c.pacientes);
-              if (!pac) return null;
-              return (
-                <li
-                  key={c.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
-                >
-                  <span className="min-w-0 break-words text-sm">
-                    <span className="font-medium" data-sensivel>
-                      {pac.nome}
-                    </span>
-                    <span className="block text-xs text-slate-500">
-                      {rotuloPassado(dataChaveBR(c.inicio))} · {horaBR(c.inicio)}
-                    </span>
-                  </span>
-                  <Link
-                    href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
-                    className="btn btn-primary btn-sm shrink-0"
-                  >
-                    <FileText className="size-4" aria-hidden />
-                    <span>
-                      Registrar<span className="hidden sm:inline"> evolução</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          {pendentesTotal > Math.min(pendentes.length, MAX_PENDENTES_LISTADAS) && (
-            <Link href="/evolucoes/pendentes" className="text-sm font-semibold text-amber-900 hover:text-amber-950">
-              Ver todas as {pendentesTotal} pendências
-            </Link>
-          )}
-        </section>
-      )}
+        {avisoCupom && !avisoCupom.lido_em && (
+          <AvisoCupom codigo={avisoCupom.codigo} status={avisoCupom.status} trialFim={trialFim} />
+        )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section id="hoje" className="flex scroll-mt-4 flex-col gap-3">
-          <h2 className="font-medium">
-            Hoje
-            {consultasHoje.length > 0 && (
-              <span className="ml-2 text-sm font-normal text-slate-500">
-                {consultasHoje.length} consulta
-                {consultasHoje.length === 1 ? "" : "s"}
-              </span>
-            )}
-          </h2>
-
-          {consultasDoDia.length === 0 ? (
-            <EstadoVazio
-              icon={CalendarCheck}
-              titulo="Sem consultas hoje"
-              texto={
-                proximaConsulta
-                  ? `Próxima: ${rotuloDia(dataChaveBR(proximaConsulta.inicio))
-                      .toLowerCase()} às ${horaBR(proximaConsulta.inicio)} com ${
-                      unico(proximaConsulta.pacientes)?.nome ?? "paciente"
-                    }.`
-                  : "Sua agenda está livre."
-              }
-            >
-              <Link href="/agenda/nova" className="btn btn-outline btn-sm">
-                <CalendarPlus className="size-4" aria-hidden />
-                Agendar consulta
-              </Link>
-            </EstadoVazio>
-          ) : (
-            <ul className="card divide-y p-0">
-              {consultasDoDia.map((c) => {
-                const pac = unico(c.pacientes);
-                const estado = estadoSessao(c.inicio, c.fim, agora);
-                const visual = estadoVisual(c, agora);
-                const evolucaoId = evolucaoDe(c);
-                const min = minutosAteInicio(c.inicio, agora);
-                const ativa = c.status !== "cancelada" && c.status !== "falta";
-                const proxima = proximaHoje?.id === c.id;
-                const avisoFeriado = avisoDaProxima(proximasDeHoje.get(c.id), contexto);
-
-                return (
-                  <li
-                    key={c.id}
-                    className={`flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                      c.status === "cancelada" ? "opacity-70" : ""
-                    } ${proxima && meetEmDestaque(estado) ? "bg-teal-50/60" : ""}`}
-                  >
-                    <Link
-                      href={`/agenda?consulta=${c.id}`}
-                      className="flex min-w-0 items-start gap-3 hover:opacity-80"
-                    >
-                      <span className="flex w-12 shrink-0 flex-col text-sm">
-                        <span className="font-semibold">{horaBR(c.inicio)}</span>
-                        <span className="text-xs text-slate-500">{horaBR(c.fim)}</span>
-                      </span>
-                      <span className="flex min-w-0 flex-col">
-                        <span className="break-words font-medium" data-sensivel>
-                          {pac?.nome ?? "Paciente"}
-                        </span>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                          {MODALIDADE_LABEL[c.modalidade]}
-                          <EstadoBadge estado={visual} />
-                          {ativa && estado === "em_andamento" && (
-                            <span className="rounded-full bg-green-100 px-2 py-0.5 font-medium text-green-800">
-                              Em andamento
-                            </span>
-                          )}
-                          {c.status === "agendada" &&
-                            (estado === "proxima" || (estado === "futura" && min <= 60)) && (
-                              <span className="font-medium text-teal-800">
-                                Começa em <MinutosAte inicio={c.inicio} inicialISO={agoraISO} /> min
-                              </span>
-                            )}
-                          {!evolucaoId && exigeEvolucao(c, agora) && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
-                              Evolução pendente
-                            </span>
-                          )}
-                          {avisoFeriado && (
-                            <span
-                              className="rounded-full bg-rose-100 px-2 py-0.5 font-medium text-rose-800"
-                              title={`Próxima sessão em ${dataBR(avisoFeriado.proxima.inicio)}: ${avisoFeriado.feriado.nome}`}
-                            >
-                              Próxima: {avisoFeriado.feriado.facultativo ? "ponto facultativo" : "feriado"}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    </Link>
-
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {c.status === "cancelada" ? (
-                        <Link href={`/agenda/${c.id}/editar`} className="btn btn-outline btn-sm">
-                          Remarcar
-                        </Link>
-                      ) : c.status === "falta" ? null : estado === "encerrada" ? (
-                        evolucaoId && pac ? (
-                          <Link
-                            href={`/pacientes/${pac.id}/evolucoes/${evolucaoId}`}
-                            className="btn btn-outline btn-sm"
-                          >
-                            <Check className="size-4 text-green-600" aria-hidden />
-                            Evolução registrada
-                          </Link>
-                        ) : pac ? (
-                          <Link
-                            href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
-                            className="btn btn-primary btn-sm"
-                          >
-                            <FileText className="size-4" aria-hidden />
-                            Registrar evolução
-                          </Link>
-                        ) : null
-                      ) : (
-                        c.modalidade === "online" &&
-                        c.meet_link && (
-                          <a
-                            href={c.meet_link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`btn btn-sm ${
-                              meetEmDestaque(estado) ? "btn-primary" : "btn-outline"
-                            }`}
-                          >
-                            <Video className="size-4" aria-hidden />
-                            Entrar na chamada
-                          </a>
-                        )
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+        <section aria-label="Resumo" className="grid grid-cols-2 gap-2 sm:gap-3.5 lg:grid-cols-4">
+          <Indicador
+            rotulo="Consultas hoje"
+            valor={String(consultasHoje.length)}
+            href="/agenda"
+            sub={
+              proximaHoje
+                ? `Próxima às ${horaBR(proximaHoje.inicio)}`
+                : consultasHoje.length > 0
+                  ? "Nenhuma restante hoje"
+                  : undefined
+            }
+          />
+          <Indicador
+            rotulo="Evoluções pendentes"
+            valor={pendentesTotal > 0 ? String(pendentesTotal) : null}
+            href="/evolucoes/pendentes"
+            destaque={pendentesTotal > 0 ? "amber" : undefined}
+            sub={
+              pendentesTotal === 0
+                ? undefined
+                : evolucoesPendentes > 0
+                  ? `${evolucoesPendentes} nos últimos ${DIAS_PENDENCIA} dias`
+                  : `Todas com mais de ${DIAS_PENDENCIA} dias`
+            }
+          />
+          <Indicador
+            rotulo="Lembretes a enviar"
+            valor={lembretesAEnviar > 0 ? String(lembretesAEnviar) : null}
+            href="/lembretes"
+            destaque={lembretesAtrasados > 0 ? "red" : undefined}
+            sub={lembretesAtrasados > 0 ? `${lembretesAtrasados} atrasado${lembretesAtrasados === 1 ? "" : "s"}` : undefined}
+          />
+          <Indicador
+            rotulo="Recebido no mês"
+            valor={formatarBRL(recebido)}
+            href="/financeiro"
+            destaque="green"
+            sensivel
+            sub={previsto > recebido ? `de ${formatarBRL(previsto)} previstos` : undefined}
+            progresso={previsto > 0 ? recebido / previsto : undefined}
+          />
         </section>
 
-        <div className="flex flex-col gap-6">
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-medium">Próximos dias</h2>
-            <Link href="/agenda" className="text-sm text-slate-500 hover:opacity-80">
-              Ver agenda
-            </Link>
-          </div>
-
-          {proximas.length === 0 ? (
-            <EstadoVazio
-              icon={CalendarClock}
-              titulo="Nada agendado nos próximos 7 dias"
-              texto="As consultas marcadas para a próxima semana aparecem aqui."
-            >
-              <Link href="/agenda/nova" className="btn btn-primary btn-sm">
-                <CalendarPlus className="size-4" aria-hidden />
-                Nova consulta
-              </Link>
-            </EstadoVazio>
-          ) : (
-            <div className="card flex flex-col gap-4">
-              {[...proximasPorDia.entries()].map(([dia, lista]) => (
-                <div key={dia} className="flex flex-col gap-1">
-                  <h3 className="text-xs font-semibold text-slate-500 first-letter:uppercase">
-                    {rotuloDia(dia)}
-                  </h3>
-                  <ul className="flex flex-col">
-                    {lista.map((c) => (
-                      <li key={c.id}>
-                        <Link
-                          href={`/agenda?consulta=${c.id}`}
-                          className="flex items-baseline justify-between gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50"
-                        >
-                          <span className="min-w-0 break-words">
-                            <span className="font-medium">{horaBR(c.inicio)}</span> ·{" "}
-                            <span data-sensivel>{unico(c.pacientes)?.nome ?? "Paciente"}</span>
-                          </span>
-                          <span className="shrink-0 text-xs text-slate-500">
-                            {MODALIDADE_LABEL[c.modalidade]}
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+        {agendaPendente && (
+          <section className="flex flex-col gap-3 rounded-2xl border border-[#B9E0D8] bg-[#F2FAF8] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-1">
+              <h2 className="font-semibold text-[#0B3F3A]">Conecte sua Google Agenda</h2>
+              <p className="text-sm text-[#2C6660]">
+                As consultas aparecem na sua agenda e as online ganham link do
+                Meet automaticamente. O app só cria e edita os eventos das
+                consultas; não lê o resto da sua agenda.
+              </p>
             </div>
-          )}
-        </section>
-
-        {aniversarios.size > 0 && (
-          <section className="flex flex-col gap-3">
-            <h2 className="flex items-center gap-2 font-medium">
-              <Cake className="size-4 text-amber-700" aria-hidden />
-              Aniversários
-            </h2>
-            <ul className="card flex flex-col gap-1 p-2">
-              {[...aniversarios.entries()].flatMap(([dia, lista]) =>
-                lista.map((a) => {
-                  const wa = whatsappLinkComTexto(a.telefone, mensagemAniversario(contexto?.mensagem_aniversario, a.nome));
-                  return (
-                    <li
-                      key={`${dia}-${a.id}`}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm ${dia === hoje ? "bg-amber-50" : ""}`}
-                    >
-                      <Link href={`/pacientes/${a.id}`} className="min-w-0 hover:opacity-80">
-                        <span className="font-medium" data-sensivel>{a.nome}</span>
-                        <span className="text-slate-500">
-                          {" "}· {dia === hoje ? "hoje" : rotuloDia(dia).toLowerCase()} · {a.idade} anos
-                        </span>
-                      </Link>
-                      {wa && (
-                        <a href={wa} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm">
-                          <MessageCircle className="size-4" aria-hidden />
-                          Parabéns
-                        </a>
-                      )}
-                    </li>
-                  );
-                }),
-              )}
-            </ul>
+            <div className="shrink-0">
+              <ConectarGoogleButton
+                label="Conectar Google Agenda"
+                clientId={process.env.GOOGLE_OAUTH_CLIENT_ID ?? ""}
+              />
+            </div>
           </section>
         )}
+
+        {/* No celular, rolagem lateral em vez de quebrar linha. */}
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+          <Link
+            href="/agenda/nova"
+            className="inline-flex h-11 flex-none items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0B5A54] sm:h-[42px]"
+          >
+            <CalendarPlus className="size-4" aria-hidden />
+            Nova consulta
+          </Link>
+          <Link
+            href="/pacientes/novo"
+            className="inline-flex h-11 flex-none items-center gap-2 rounded-xl border border-[#DFEBE7] bg-white px-4 text-sm font-medium hover:bg-[#F2FAF8] sm:h-[42px]"
+          >
+            <UserPlus className="size-4" aria-hidden />
+            Novo paciente
+          </Link>
+          <Link
+            href="/financeiro/novo"
+            className="inline-flex h-11 flex-none items-center gap-2 rounded-xl border border-[#DFEBE7] bg-white px-4 text-sm font-medium hover:bg-[#F2FAF8] sm:h-[42px]"
+          >
+            <Receipt className="size-4" aria-hidden />
+            Novo lançamento
+          </Link>
+        </div>
+
+        {/* Computador: Hoje e Próximos dias à esquerda (2/3), A fazer à direita
+            (1/3). Celular: Hoje → A fazer → Próximos dias → Aniversários. */}
+        <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+          {/* ------------------------------------------------------- Hoje */}
+          <section id="hoje" aria-label="Hoje" className={`${CARTAO} scroll-mt-4 overflow-hidden lg:col-start-1 lg:row-start-1`}>
+            <div className="flex items-baseline justify-between gap-2 px-4 pb-2.5 pt-3.5 sm:px-5 sm:pb-3 sm:pt-4">
+              <h2 className="text-[17px] font-bold sm:text-lg">
+                Hoje
+                <span className="text-[13px] font-medium text-[#4A5F5A] sm:text-sm">
+                  {" "}· {consultasHoje.length} consulta{consultasHoje.length === 1 ? "" : "s"}
+                </span>
+              </h2>
+              <Link href="/agenda" className={`text-[13px] sm:text-sm ${LINK_ACAO}`}>
+                <span className="sm:hidden">Agenda</span>
+                <span className="hidden sm:inline">Ver agenda</span>
+              </Link>
+            </div>
+
+            {consultasDoDia.length === 0 ? (
+              <div className="border-t border-[#EEF3F1] p-3">
+                <EstadoVazio
+                  icon={CalendarCheck}
+                  titulo="Sem consultas hoje"
+                  texto={
+                    proximaConsulta
+                      ? `Próxima: ${rotuloFuturo(proximaConsulta.inicio).replace(" · ", " às ").toLowerCase()} com ${
+                          unico(proximaConsulta.pacientes)?.nome ?? "paciente"
+                        }.`
+                      : "Sua agenda está livre."
+                  }
+                >
+                  <Link href="/agenda/nova" className={BOTAO_NEUTRO}>
+                    <CalendarPlus className="size-4" aria-hidden />
+                    Agendar consulta
+                  </Link>
+                </EstadoVazio>
+              </div>
+            ) : (
+              <ul>
+                {consultasDoDia.map((c, i) => {
+                  const pac = unico(c.pacientes);
+                  const estado = estadoSessao(c.inicio, c.fim, agora);
+                  const visual = estadoVisual(c, agora);
+                  const evolucaoId = evolucaoDe(c);
+                  const min = minutosAteInicio(c.inicio, agora);
+                  const ativa = c.status !== "cancelada" && c.status !== "falta";
+                  const cancelada = c.status === "cancelada";
+                  const proxima = proximaHoje?.id === c.id;
+                  const avisoFeriado = avisoDaProxima(proximasDeHoje.get(c.id), contexto);
+                  const pendente = !evolucaoId && exigeEvolucao(c, agora);
+
+                  const acao = cancelada ? (
+                    <Link href={`/agenda/${c.id}/editar`} className={BOTAO_NEUTRO}>
+                      Remarcar
+                    </Link>
+                  ) : c.status === "falta" ? null : estado === "encerrada" ? (
+                    evolucaoId && pac ? (
+                      <Link
+                        href={`/pacientes/${pac.id}/evolucoes/${evolucaoId}`}
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold text-[#2C6660] hover:opacity-80 sm:min-h-[38px]"
+                      >
+                        <Check className="size-3.5 text-[#0F766E]" strokeWidth={2.6} aria-hidden />
+                        Evolução registrada
+                      </Link>
+                    ) : pac && !c.dispensa_evolucao ? (
+                      <Link
+                        href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
+                        className={BOTAO_VERDE}
+                      >
+                        Registrar evolução
+                      </Link>
+                    ) : null
+                  ) : (
+                    c.modalidade === "online" &&
+                    c.meet_link && (
+                      <a
+                        href={c.meet_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={
+                          proxima && meetEmDestaque(estado)
+                            ? `${BOTAO_LINHA} border-[#0F766E] bg-[#0F766E] text-white hover:bg-[#0B5A54]`
+                            : BOTAO_NEUTRO
+                        }
+                      >
+                        <Video className="size-4" aria-hidden />
+                        Entrar na chamada
+                      </a>
+                    )
+                  );
+
+                  return (
+                    <li key={c.id}>
+                      {i === posicaoAgora && <LinhaAgora inicialISO={agoraISO} />}
+                      <div
+                        className={`flex gap-3 border-t border-[#EEF3F1] px-4 py-3 sm:items-center sm:gap-3.5 sm:px-5 ${
+                          cancelada ? "opacity-70" : ""
+                        } ${proxima && meetEmDestaque(estado) ? "bg-[#F2FAF8]" : ""}`}
+                      >
+                        <Link
+                          href={`/agenda?consulta=${c.id}`}
+                          className="flex w-11 flex-none flex-col hover:opacity-80 sm:w-12"
+                        >
+                          <span className="text-sm font-bold sm:text-[15px]">{horaBR(c.inicio)}</span>
+                          <span className="text-xs text-[#4A5F5A]">{horaBR(c.fim)}</span>
+                        </Link>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3.5">
+                          <Link
+                            href={`/agenda?consulta=${c.id}`}
+                            className="flex min-w-0 flex-1 flex-col gap-1 hover:opacity-80"
+                          >
+                            <span
+                              className={`break-words text-[15px] font-semibold ${cancelada ? "line-through" : ""}`}
+                              data-sensivel
+                            >
+                              {pac?.nome ?? "Paciente"}
+                            </span>
+                            <span className="flex flex-wrap items-center gap-1.5 text-xs text-[#4A5F5A] sm:text-[13px]">
+                              {MODALIDADE_LABEL[c.modalidade]}
+                              <EstadoBadge estado={visual} />
+                              {ativa && estado === "em_andamento" && (
+                                <span className={`${PILULA} border-[#B9E0D8] bg-[#DCF0EC] text-[#0B3F3A]`}>
+                                  Em andamento
+                                </span>
+                              )}
+                              {c.status === "agendada" &&
+                                (estado === "proxima" || (estado === "futura" && min <= 60)) && (
+                                  <span className="font-semibold text-[#0F766E]">
+                                    Começa em <MinutosAte inicio={c.inicio} inicialISO={agoraISO} /> min
+                                  </span>
+                                )}
+                              {pendente && <span className={PILULA_CREME}>Evolução pendente</span>}
+                              {avisoFeriado && (
+                                <span
+                                  className={`${PILULA} border-[#F5C6D7] bg-[#FCE7EF] text-[#8A1F4C]`}
+                                  title={`Próxima sessão em ${dataBR(avisoFeriado.proxima.inicio)}: ${avisoFeriado.feriado.nome}`}
+                                >
+                                  Próxima: {avisoFeriado.feriado.facultativo ? "ponto facultativo" : "feriado"}
+                                </span>
+                              )}
+                            </span>
+                          </Link>
+                          {acao && <div className="self-start sm:self-center">{acao}</div>}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+                {posicaoAgora === consultasDoDia.length && (
+                  <li>
+                    <LinhaAgora inicialISO={agoraISO} />
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
+
+          {/* ---------------------------------------------------- A fazer */}
+          <div className="flex flex-col gap-4 sm:gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <aside aria-label="A fazer" className={`${CARTAO} overflow-hidden`}>
+              <h2 className="px-4 pb-1 pt-3.5 text-[17px] font-bold sm:px-[18px] sm:pb-1.5 sm:pt-4 sm:text-lg">A fazer</h2>
+
+              {/* Evoluções pendentes */}
+              <div className="flex flex-col gap-1.5 px-4 pb-3 pt-2 sm:gap-2 sm:px-[18px] sm:pb-3.5 sm:pt-2.5">
+                <span className="flex items-center justify-between gap-2">
+                  <Link href="/evolucoes/pendentes" className="text-sm font-bold hover:opacity-80">
+                    Evoluções pendentes
+                  </Link>
+                  {pendentesTotal > 0 && <span className={PILULA_CREME}>{pendentesTotal}</span>}
+                </span>
+                {pendentesTotal === 0 ? (
+                  <Feito texto="Evoluções em dia" />
+                ) : pendentes.length === 0 ? (
+                  <p className="text-[13px] text-[#4A5F5A]">Todas com mais de {DIAS_PENDENCIA} dias.</p>
+                ) : (
+                  <ul className="flex flex-col">
+                    {pendentes.slice(0, MAX_PENDENTES_LISTADAS).map((c) => {
+                      const pac = unico(c.pacientes);
+                      if (!pac) return null;
+                      return (
+                        <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 sm:py-1.5">
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-sm font-semibold" data-sensivel>
+                              {pac.nome}
+                            </span>
+                            <span className="text-xs text-[#4A5F5A]">{rotuloPassado(c.inicio)}</span>
+                          </span>
+                          <Link
+                            href={`/pacientes/${pac.id}/evolucoes/nova?consulta=${c.id}&data=${dataChaveBR(c.inicio)}`}
+                            className="inline-flex min-h-11 flex-none items-center rounded-lg px-2.5 text-sm font-bold text-[#0F766E] hover:bg-[#F2FAF8] sm:min-h-9 sm:text-[13px]"
+                          >
+                            Registrar
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {pendentesTotal > 0 && (
+                  <Link
+                    href="/evolucoes/pendentes"
+                    className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}
+                  >
+                    Ver todas as {pendentesTotal}
+                  </Link>
+                )}
+              </div>
+
+              {/* Lembretes */}
+              <div className="flex flex-col gap-1.5 border-t border-[#E6EEEB] px-4 py-3 sm:gap-2 sm:px-[18px] sm:py-3.5">
+                <span className="flex items-center justify-between gap-2">
+                  <Link href="/lembretes" className="text-sm font-bold hover:opacity-80">
+                    Lembretes para enviar
+                  </Link>
+                  {lembretesAEnviar > 0 && (
+                    <span
+                      className={lembretesAtrasados > 0 ? PILULA_PESSEGO : PILULA_CINZA}
+                      title={lembretesAtrasados > 0 ? `${lembretesAtrasados} atrasado${lembretesAtrasados === 1 ? "" : "s"}` : undefined}
+                    >
+                      {lembretesAEnviar}
+                    </span>
+                  )}
+                </span>
+                {lembretesAEnviar === 0 ? (
+                  <Feito texto="Lembretes enviados" />
+                ) : (
+                  <>
+                    <ul className="flex flex-col">
+                      {lembretesListados.map(({ c, pac, href }) => (
+                        <li key={c.id} className="flex items-center gap-2 border-t border-[#F1F5F4] py-1 first:border-t-0 sm:py-1.5">
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-sm font-semibold" data-sensivel>
+                              {pac.nome}
+                            </span>
+                            <span className="text-xs text-[#4A5F5A]">{rotuloFuturo(c.inicio)}</span>
+                          </span>
+                          {href && (
+                            <EnviarWhatsAppButton
+                              href={href}
+                              consultaId={c.id}
+                              enviado={false}
+                              rotulo="Enviar"
+                              className="inline-flex min-h-11 flex-none items-center rounded-[10px] border border-[#B9E0D8] bg-[#F2FAF8] px-3.5 text-sm font-bold text-[#0B3F3A] hover:bg-[#DCF0EC] disabled:opacity-50 sm:min-h-9 sm:px-2.5 sm:text-[13px]"
+                            />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {lembretesAEnviar > lembretesListados.length && (
+                      <Link href="/lembretes" className={`inline-flex min-h-8 items-center text-[13px] ${LINK_ACAO}`}>
+                        Ver todos os {lembretesAEnviar}
+                      </Link>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Pagamentos em aberto (mesma regra dos "atrasados" de antes) */}
+              <Link
+                href="/financeiro/a-receber?aba=tudo&atrasados=1"
+                className="flex items-center justify-between gap-2 border-t border-[#E6EEEB] px-4 pb-3.5 pt-3 hover:bg-[#F9FBFA] sm:flex-col sm:items-stretch sm:gap-1.5 sm:px-[18px] sm:pb-4 sm:pt-3.5"
+              >
+                <span className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <span className="text-sm font-bold">Pagamentos em aberto</span>
+                  <span className="text-[13px] text-[#3D524D] sm:hidden" data-sensivel>
+                    {atrasados > 0
+                      ? `${formatarBRL(atrasadosValor)} em ${atrasados} ${atrasados === 1 ? "sessão" : "sessões"}`
+                      : "Nada em aberto"}
+                  </span>
+                  {atrasados > 0 && (
+                    <span className="hidden sm:block">
+                      <span className={PILULA_PESSEGO}>{atrasados}</span>
+                    </span>
+                  )}
+                </span>
+                {atrasados > 0 ? (
+                  <span className="sm:hidden">
+                    <span className={PILULA_PESSEGO}>{atrasados}</span>
+                  </span>
+                ) : (
+                  <Check className="size-4 text-[#0F766E] sm:hidden" aria-hidden />
+                )}
+                <span className="hidden text-[13px] text-[#3D524D] sm:block" data-sensivel>
+                  {atrasados > 0
+                    ? `${formatarBRL(atrasadosValor)} em ${atrasados} ${atrasados === 1 ? "sessão" : "sessões"}`
+                    : "Nada em aberto"}
+                </span>
+                <span className="hidden text-[13px] font-semibold text-[#0F766E] sm:block">Ver a receber</span>
+              </Link>
+            </aside>
+
+            <div className="hidden lg:block">{listaAniversarios}</div>
+          </div>
+
+          {/* --------------------------------------------- Próximos dias */}
+          <section aria-label="Próximos dias" className={`${CARTAO} overflow-hidden lg:col-start-1 lg:row-start-2`}>
+            <div className="flex items-baseline justify-between px-4 pb-2 pt-3.5 sm:px-5 sm:pb-2.5 sm:pt-4">
+              <h2 className="text-[17px] font-bold sm:text-lg">Próximos dias</h2>
+              <Link href="/agenda" className={`hidden text-sm sm:inline ${LINK_ACAO}`}>
+                Ver agenda
+              </Link>
+            </div>
+            <ul>
+              {proximosDias.map((d) => (
+                <li key={d.chave}>
+                  <Link
+                    href={d.href}
+                    className="flex min-h-12 items-center gap-3 border-t border-[#EEF3F1] px-4 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5 sm:py-3"
+                  >
+                    <span className="w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]">
+                      {d.chave === addDias(hoje, 1) ? "Amanhã" : diaCurto(d.chave)}
+                    </span>
+                    <span className={`flex-1 text-[13px] sm:text-sm ${d.n ? "" : "text-[#4A5F5A]"}`}>
+                      {d.n
+                        ? `${d.n} consulta${d.n === 1 ? "" : "s"} · a partir das ${horaBR(d.primeira!)}`
+                        : "Nenhuma consulta"}
+                    </span>
+                    <ChevronRight className="size-4 text-[#4A5F5A]" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <div className="lg:hidden">{listaAniversarios}</div>
         </div>
       </div>
     </div>
@@ -695,6 +846,27 @@ export default async function DashboardPage() {
 function saudacao(agora: Date): string {
   const h = Number(horaBR(agora.toISOString()).slice(0, 2));
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+}
+
+function LinhaAgora({ inicialISO }: { inicialISO: string }) {
+  return (
+    <div className="flex items-center gap-2 px-4 py-0.5 sm:px-5" aria-label="Agora">
+      <span className="w-11 flex-none text-xs font-bold text-[#B42318] sm:w-12">
+        <HoraAgora inicialISO={inicialISO} />
+      </span>
+      <span aria-hidden className="size-2 flex-none rounded-full bg-[#D92D20]" />
+      <span aria-hidden className="h-0.5 flex-1 bg-[#D92D20]" />
+    </div>
+  );
+}
+
+function Feito({ texto }: { texto: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2C6660]">
+      <Check className="size-3.5 text-[#0F766E]" strokeWidth={2.6} aria-hidden />
+      {texto}
+    </span>
+  );
 }
 
 function Indicador({
@@ -717,43 +889,41 @@ function Indicador({
   progresso?: number;
 }) {
   const tom = {
-    green: "text-green-700",
-    amber: "text-amber-700",
-    red: "text-red-700",
+    green: "text-[#0B5A54]",
+    amber: "text-[#8A5A00]",
+    red: "text-[#B42318]",
   }[destaque ?? "green"];
   return (
     <Link
       href={href}
-      className="card flex flex-col gap-1 hover:border-teal-300"
+      className="flex flex-col gap-0.5 rounded-[14px] border border-[#DFEBE7] bg-white px-3.5 py-3 hover:border-[#B9E0D8] sm:gap-1.5 sm:rounded-2xl sm:px-[18px] sm:py-4"
     >
-      <span className="flex items-center justify-between text-xs text-slate-500">
+      <span className="flex items-center justify-between text-xs text-[#4A5F5A] sm:text-[13px]">
         {rotulo}
-        <ChevronRight className="size-4" aria-hidden />
+        <ChevronRight className="hidden size-4 sm:block" aria-hidden />
       </span>
       {valor === null ? (
-        <span className="flex items-center gap-1.5 text-lg font-semibold text-teal-700 sm:text-xl">
+        <span className="flex items-center gap-1.5 text-lg font-bold text-[#0F766E] sm:text-xl">
           <Check className="size-5" aria-hidden />
           Tudo em dia
         </span>
       ) : (
         <span
-          className={`text-xl font-semibold sm:text-2xl ${
-            destaque ? tom : "text-slate-900"
-          }`}
+          className={`text-[20px] font-bold sm:text-[26px] ${destaque ? tom : "text-[#12302B]"}`}
           data-sensivel={sensivel || undefined}
         >
           {valor}
         </span>
       )}
       {sub && (
-        <span className="text-xs text-slate-500" data-sensivel={sensivel || undefined}>
+        <span className="text-xs text-[#4A5F5A] sm:text-[13px]" data-sensivel={sensivel || undefined}>
           {sub}
         </span>
       )}
       {progresso !== undefined && (
-        <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-200">
+        <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-[#E6EEEB]">
           <span
-            className="block h-full rounded-full bg-teal-700"
+            className="block h-full rounded-full bg-[#0F766E]"
             style={{ width: `${Math.min(100, Math.round(progresso * 100))}%` }}
           />
         </span>
