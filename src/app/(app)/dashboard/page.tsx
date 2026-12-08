@@ -246,12 +246,15 @@ export default async function DashboardPage() {
     ...c,
     meet_link: linkDaConsulta(c, contexto?.link_atendimento_online),
   }));
-  const consultasDoDia = todas.filter((c) => c.inicio >= diaIni && c.inicio < diaFim);
+  // Compara como data: o banco devolve "+00:00" e os intervalos vêm com "Z" (como
+  // texto, 00:00 de Brasília cairia no dia errado).
+  const ms = (iso: string) => new Date(iso).getTime();
+  const consultasDoDia = todas.filter((c) => ms(c.inicio) >= ms(diaIni) && ms(c.inicio) < ms(diaFim));
   const consultasHoje = consultasDoDia.filter((c) => c.status !== "cancelada");
   const proximaHoje = consultasHoje.find(
     (c) => c.status === "agendada" && new Date(c.inicio) > agora,
   );
-  const futuras = todas.filter((c) => c.status === "agendada" && c.inicio >= diaFim);
+  const futuras = todas.filter((c) => c.status === "agendada" && ms(c.inicio) >= ms(diaFim));
   // Sessões já encerradas (sem canceladas e faltas) nos últimos DIAS_PENDENCIA dias.
   const passadas = todas
     .filter(
@@ -315,10 +318,10 @@ export default async function DashboardPage() {
     );
   };
   const lembretesAtrasadosLista = todas.filter(
-    (c) => c.status === "agendada" && new Date(c.inicio) > agora && c.inicio < alvo.inicio && semLembrete(c),
+    (c) => c.status === "agendada" && new Date(c.inicio) > agora && ms(c.inicio) < ms(alvo.inicio) && semLembrete(c),
   );
   const lembretesDoAlvoLista = todas.filter(
-    (c) => c.status === "agendada" && c.inicio >= alvo.inicio && c.inicio < alvo.fim && semLembrete(c),
+    (c) => c.status === "agendada" && ms(c.inicio) >= ms(alvo.inicio) && ms(c.inicio) < ms(alvo.fim) && semLembrete(c),
   );
   const lembretesAtrasados = lembretesAtrasadosLista.length;
   const lembretesAEnviar = lembretesDoAlvoLista.length + lembretesAtrasados;
@@ -369,8 +372,6 @@ export default async function DashboardPage() {
   // Consultas e eventos de um dia, em ordem: eventos de dia inteiro primeiro.
   const eventos = (eventosRaw ?? []) as EventoPainel[];
   const itensDoDia = (chave: string, consultas: ConsultaPainel[]): ItemDia[] => {
-    // Compara como data: o banco devolve "+00:00" e o intervalo vem com "Z".
-    const ms = (iso: string) => new Date(iso).getTime();
     const { inicio, fim } = intervaloDiaBR(chave);
     const itens: ItemDia[] = [
       ...consultas.map((c) => ({ tipo: "consulta" as const, c, ordem: ms(c.inicio) })),
@@ -846,7 +847,7 @@ export default async function DashboardPage() {
                 // A seta abre e fecha as consultas do dia (amanhã já vem aberto).
                 return (
                   <li key={d.chave} className="border-t border-[#EEF3F1]">
-                    <details open={i === 0} className="group">
+                    <details className="group">
                       <summary className={`${linha} cursor-pointer list-none hover:bg-[#F9FBFA] [&::-webkit-details-marker]:hidden`}>
                         <span className={dia}>{rotulo}</span>
                         <span className="flex-1 text-[13px] sm:text-sm">{resumo}</span>
