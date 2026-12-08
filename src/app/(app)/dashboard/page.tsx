@@ -21,7 +21,6 @@ import {
 } from "@/lib/agenda/types";
 import { estadoVisual, exigeEvolucao } from "@/lib/agenda/grade";
 import { EstadoBadge, classeFaixaFeriado } from "@/app/(app)/agenda/estilos";
-import { agendaHref } from "@/app/(app)/agenda/tipos";
 import { EnviarWhatsAppButton } from "@/app/(app)/lembretes/EnviarWhatsAppButton";
 import {
   addDias,
@@ -31,7 +30,6 @@ import {
   diaAlvoLembrete,
   horaBR,
   intervaloDiaBR,
-  segundaDaSemana,
   BR_OFFSET,
 } from "@/lib/agenda/datas";
 import {
@@ -353,7 +351,6 @@ export default async function DashboardPage() {
     return {
       chave,
       lista: futuras.filter((c) => dataChaveBR(c.inicio) === chave),
-      href: agendaHref({ semana: segundaDaSemana(new Date(meioDia(chave))), dia: chave }),
     };
   });
 
@@ -789,51 +786,61 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <ul>
-              {proximosDias.map((d, i) => (
-                <li key={d.chave} className="border-t border-[#EEF3F1]">
-                  <Link
-                    href={d.href}
-                    className="flex min-h-12 items-center gap-3 px-4 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5 sm:py-3"
-                  >
-                    <span className="w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]">
-                      {i === 0 ? "Amanhã" : diaCurto(d.chave)}
-                    </span>
-                    <span className={`flex-1 text-[13px] sm:text-sm ${d.lista.length ? "" : "text-[#4A5F5A]"}`}>
-                      {d.lista.length
-                        ? `${d.lista.length} consulta${d.lista.length === 1 ? "" : "s"} · a partir das ${horaBR(d.lista[0].inicio)}`
-                        : "Nenhuma consulta"}
-                    </span>
-                    <ChevronRight className="size-4 text-[#4A5F5A]" aria-hidden />
-                  </Link>
-                  {/* Amanhã: as consultas do dia. */}
-                  {i === 0 && d.lista.length > 0 && (
-                    <ul className="flex flex-col pb-2">
-                      {d.lista.map((c) => {
-                        const pac = unico(c.pacientes);
-                        return (
-                          <li key={c.id}>
-                            <Link
-                              href={`/agenda?consulta=${c.id}`}
-                              className="flex min-h-10 items-center gap-3 px-4 py-1.5 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5"
-                            >
-                              <span className="w-[88px] flex-none text-[13px] font-semibold text-[#3D524D] sm:w-[92px]">
-                                {horaBR(c.inicio)}–{horaBR(c.fim)}
-                              </span>
-                              <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-sensivel>
-                                {pac?.nome ?? "Paciente"}
-                              </span>
-                              <span className="flex flex-none items-center gap-1.5 text-xs text-[#4A5F5A]">
-                                <span className="hidden sm:inline">{MODALIDADE_LABEL[c.modalidade]}</span>
-                                <EstadoBadge estado={estadoVisual(c, agora)} />
-                              </span>
-                            </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </li>
-              ))}
+              {proximosDias.map((d, i) => {
+                const rotulo = i === 0 ? "Amanhã" : diaCurto(d.chave);
+                const resumo = d.lista.length
+                  ? `${d.lista.length} consulta${d.lista.length === 1 ? "" : "s"} · a partir das ${horaBR(d.lista[0].inicio)}`
+                  : "Nenhuma consulta";
+                const linha = "flex min-h-12 items-center gap-3 px-4 sm:gap-3.5 sm:px-5 sm:py-3";
+                const dia = "w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]";
+                if (!d.lista.length) {
+                  return (
+                    <li key={d.chave} className={`border-t border-[#EEF3F1] ${linha}`}>
+                      <span className={dia}>{rotulo}</span>
+                      <span className="flex-1 text-[13px] text-[#4A5F5A] sm:text-sm">{resumo}</span>
+                    </li>
+                  );
+                }
+                // A seta abre e fecha as consultas do dia (amanhã já vem aberto).
+                return (
+                  <li key={d.chave} className="border-t border-[#EEF3F1]">
+                    <details open={i === 0} className="group">
+                      <summary className={`${linha} cursor-pointer list-none hover:bg-[#F9FBFA] [&::-webkit-details-marker]:hidden`}>
+                        <span className={dia}>{rotulo}</span>
+                        <span className="flex-1 text-[13px] sm:text-sm">{resumo}</span>
+                        <ChevronRight
+                          className="size-4 text-[#4A5F5A] transition-transform group-open:rotate-90"
+                          aria-hidden
+                        />
+                      </summary>
+                      <ul className="flex flex-col pb-2">
+                        {d.lista.map((c) => {
+                          const pac = unico(c.pacientes);
+                          return (
+                            <li key={c.id}>
+                              <Link
+                                href={`/agenda?consulta=${c.id}`}
+                                className="flex min-h-10 items-center gap-3 px-4 py-1.5 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5"
+                              >
+                                <span className="w-[88px] flex-none text-[13px] font-semibold text-[#3D524D] sm:w-[92px]">
+                                  {horaBR(c.inicio)}–{horaBR(c.fim)}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-sensivel>
+                                  {pac?.nome ?? "Paciente"}
+                                </span>
+                                <span className="flex flex-none items-center gap-1.5 text-xs text-[#4A5F5A]">
+                                  <span className="hidden sm:inline">{MODALIDADE_LABEL[c.modalidade]}</span>
+                                  <EstadoBadge estado={estadoVisual(c, agora)} />
+                                </span>
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </details>
+                  </li>
+                );
+              })}
             </ul>
           </section>
 
