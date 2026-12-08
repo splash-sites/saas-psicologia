@@ -17,6 +17,8 @@ import { capitalizarNome, formatarTelefoneBR, formatarCpf } from "@/lib/paciente
 import { GOOGLE_AGENDA_ATIVA } from "@/lib/google/flag";
 import type { FormState } from "./actions";
 import { LIMITES } from "@/lib/limites";
+import { CampoDinheiro } from "@/components/CampoDinheiro";
+import { numeroDoValor, valorParaCampo } from "@/lib/dinheiro";
 
 function dataBR(iso: string): string {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(new Date(iso));
@@ -65,9 +67,10 @@ export function PacienteForm({
     relacao: paciente?.responsavel_relacao ?? "",
   });
   const [cobranca, setCobranca] = useState<FormaCobranca>(paciente?.cobranca ?? "sessao");
-  const valorInicial = paciente?.valor_sessao != null ? String(Number(paciente.valor_sessao)) : "";
+  const valorInicial = valorParaCampo(paciente?.valor_sessao);
   const [valorSessao, setValorSessao] = useState(valorInicial);
-  const valorMudou = paciente !== undefined && Number(valorSessao || 0) !== Number(valorInicial || 0);
+  const valorMudou =
+    paciente !== undefined && (numeroDoValor(valorSessao) || 0) !== (numeroDoValor(valorInicial) || 0);
 
   return (
     <form {...formProps} onSubmit={enviarSemLimpar(formAction)} className="flex flex-col gap-4">
@@ -219,17 +222,11 @@ export function PacienteForm({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-sm">
             Valor da sessão (R$)
-            <input
+            <CampoDinheiro
               name="valor_sessao"
-              type="number"
-              step="0.01"
-              min="0.01"
-              max={LIMITES.paciente.valorSessaoMax}
-              data-faixa="O valor mínimo é R$ 0,01."
-              data-passo="Use no máximo 2 casas decimais (ex.: 150,50)."
               value={valorSessao}
-              onChange={(e) => setValorSessao(e.target.value)}
-              placeholder="Ex.: 200"
+              onChange={setValorSessao}
+              placeholder="Ex.: 200,00"
               className="input"
             />
             <span className="text-xs text-slate-500">Vem preenchido ao marcar consulta. Em branco: atendimento sem cobrança.</span>
@@ -270,7 +267,7 @@ export function PacienteForm({
           <label className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-950">
             <input type="checkbox" name="aplicar_valor_futuras" defaultChecked className="mt-1" />
             <span>
-              Aplicar {valorSessao ? `o valor novo (R$ ${valorSessao.replace(".", ",")})` : "“sem cobrança”"} também{" "}
+              Aplicar {valorSessao ? `o valor novo (R$ ${valorSessao})` : "“sem cobrança”"} também{" "}
               {consultasFuturasComValor === 1
                 ? "à consulta futura já marcada"
                 : `às ${consultasFuturasComValor} consultas futuras já marcadas`}

@@ -1,5 +1,6 @@
 import { z } from "@/lib/zod";
 import { LIMITES } from "@/lib/limites";
+import { numeroDoValor } from "@/lib/dinheiro";
 import { FORMAS_PAGAMENTO } from "./types";
 
 // Vazio = não informada. Preprocess (e não .or()) para o erro ser o do enum:
@@ -29,10 +30,14 @@ export const pagamentoSchema = z
       .uuid("Consulta inválida")
       .optional()
       .or(z.literal("").transform(() => undefined)),
-    valor: z.coerce
-      .number({ error: "Informe o valor" })
-      .positive("Informe um valor maior que zero")
-      .max(LIMITES.pagamento.valorMax, "Valor acima do limite (R$ 100.000)"),
+    // Texto da máscara ("2.000,50"); número (chamada direta) passa igual.
+    valor: z.preprocess(
+      (v) => (typeof v === "string" ? (v.trim() === "" ? undefined : numeroDoValor(v)) : v),
+      z
+        .number({ error: "Informe o valor" })
+        .positive("Informe um valor maior que zero")
+        .max(LIMITES.pagamento.valorMax, "Valor acima do limite (R$ 100.000)"),
+    ),
     situacao: z
       .enum(["recebido", "a_receber"], { error: "Escolha se já recebeu ou se ainda vai receber" })
       .default("recebido"),

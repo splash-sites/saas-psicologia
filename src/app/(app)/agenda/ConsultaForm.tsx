@@ -13,6 +13,7 @@ import {
 } from "@/lib/agenda/types";
 import { PacienteSelect } from "@/components/PacienteSelect";
 import { CampoValorConsulta } from "./CampoValorConsulta";
+import { valorParaCampo } from "@/lib/dinheiro";
 import type { FormState } from "./actions";
 import { LIMITES } from "@/lib/limites";
 import { brWallTimeToDate, dataChaveBR, dataUtil, gerarOcorrencias, hojeBR } from "@/lib/agenda/datas";
@@ -90,7 +91,7 @@ export function ConsultaForm({ action, pacientes, dataPadrao, horaPadrao, feriad
           pacientes={pacientes}
           onChange={(id) => {
             const p = pacientes.find((x) => x.id === id);
-            setValor(p?.valor_sessao != null ? String(p.valor_sessao) : "");
+            setValor(valorParaCampo(p?.valor_sessao));
           }}
         />
         <ErroCampo nome="paciente_id" cliente={erros} servidor={fe.paciente_id} />

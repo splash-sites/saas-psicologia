@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { CampoValorConsulta } from "./CampoValorConsulta";
+import { valorParaCampo } from "@/lib/dinheiro";
 import { enviarSemLimpar } from "@/lib/form/enviarSemLimpar";
 import { useValidacao } from "@/lib/form/validacao";
 import { ErroCampo } from "@/components/ErroCampo";
@@ -46,7 +47,7 @@ export function ConsultaEdicaoForm({ action, defaults, cancelHref, consultaId, f
   );
   const fe = state.fieldErrors ?? {};
   const { erros, formProps } = useValidacao();
-  const [valor, setValor] = useState(defaults.valor != null ? String(defaults.valor) : "");
+  const [valor, setValor] = useState(valorParaCampo(defaults.valor));
   const [status, setStatus] = useState(defaults.status);
   const [data, setData] = useState(defaults.data);
   const [hora, setHora] = useState(defaults.hora);

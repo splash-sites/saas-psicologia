@@ -120,8 +120,6 @@ function unico<T>(v: T | T[] | null): T | null {
 }
 
 const DIAS_PROXIMOS = 7;
-/** Próximos dias: amanhã (com as consultas) e os dois seguintes. */
-const DIAS_PROXIMOS_LISTA = 3;
 const MAX_PENDENTES_LISTADAS = 3;
 const MAX_LEMBRETES_LISTADOS = 3;
 const SEMANA_CURTA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -224,7 +222,7 @@ export default async function DashboardPage() {
     supabase
       .from("bloqueios")
       .select("id, inicio, fim, motivo, dia_inteiro, online, meet_link")
-      .lt("inicio", intervaloDiaBR(addDias(hoje, DIAS_PROXIMOS_LISTA + 1)).inicio)
+      .lt("inicio", limiteProximos)
       .gt("fim", diaIni)
       .order("inicio")
       .limit(500),
@@ -385,11 +383,12 @@ export default async function DashboardPage() {
   const itensHoje = itensDoDia(hoje, consultasHoje);
   const eventosHoje = itensHoje.filter((i) => i.tipo === "evento").length;
 
-  // Próximos dias: uma linha por dia, com quantas e a partir de que horas.
-  const proximosDias = Array.from({ length: DIAS_PROXIMOS_LISTA }, (_, i) => {
-    const chave = addDias(hoje, i + 1);
-    return { chave, itens: itensDoDia(chave, futuras.filter((c) => dataChaveBR(c.inicio) === chave)) };
-  });
+  // Próximos dias: de amanhã até a sexta desta semana (decisão do usuário,
+  // 2026-12-08); na sexta, no sábado e no domingo, até a sexta da próxima.
+  // Sábado e domingo no meio só aparecem se tiverem consulta ou evento.
+  const proximosDias = diasAteSexta(hoje)
+    .map((chave) => ({ chave, itens: itensDoDia(chave, futuras.filter((c) => dataChaveBR(c.inicio) === chave)) }))
+    .filter((d) => !fimDeSemana(d.chave) || d.itens.length > 0);
 
   const listaAniversarios = aniversarios.size > 0 && (
     <section aria-label="Aniversários" className={`${CARTAO} overflow-hidden`}>
@@ -830,8 +829,8 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <ul>
-              {proximosDias.map((d, i) => {
-                const rotulo = i === 0 ? "Amanhã" : diaCurto(d.chave);
+              {proximosDias.map((d) => {
+                const rotulo = d.chave === addDias(hoje, 1) ? "Amanhã" : diaCurto(d.chave);
                 const resumo = resumoDoDia(d.itens);
                 const linha = "flex min-h-12 items-center gap-3 px-4 sm:gap-3.5 sm:px-5 sm:py-3";
                 const dia = "w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]";
@@ -1066,4 +1065,20 @@ function Indicador({
       )}
     </Link>
   );
+}
+
+/** Dia da semana de uma data AAAA-MM-DD (0 = domingo). */
+function diaDaSemana(chave: string): number {
+  return new Date(`${chave}T12:00:00Z`).getUTCDay();
+}
+
+function fimDeSemana(chave: string): boolean {
+  const d = diaDaSemana(chave);
+  return d === 0 || d === 6;
+}
+
+/** De amanhã até a próxima sexta (hoje sexta: a da semana seguinte). Cabe nos DIAS_PROXIMOS. */
+function diasAteSexta(hoje: string): string[] {
+  const ate = (5 - diaDaSemana(hoje) + 7) % 7 || 7;
+  return Array.from({ length: ate }, (_, i) => addDias(hoje, i + 1));
 }

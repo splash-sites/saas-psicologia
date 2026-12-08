@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { enviarSemLimpar } from "@/lib/form/enviarSemLimpar";
 import { useValidacao } from "@/lib/form/validacao";
 import { ErroCampo } from "@/components/ErroCampo";
+import { CampoDinheiro } from "@/components/CampoDinheiro";
 import Link from "next/link";
 import type { Pagamento } from "@/lib/financeiro/types";
 import { dataBR, hojeBR, horaBR } from "@/lib/agenda/datas";
@@ -88,15 +89,9 @@ export function PagamentoForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           Valor (R$) *
-          <input
+          <CampoDinheiro
             name="valor"
-            max={LIMITES.pagamento.valorMax}
             data-obrigatorio="Informe o valor."
-            type="number"
-            step="0.01"
-            min="0.01"
-            data-faixa="O valor mínimo é R$ 0,01."
-            data-passo="Use no máximo 2 casas decimais (ex.: 150,50)."
             required
             defaultValue={pagamento?.valor ?? valorPadrao ?? ""}
             className="input"

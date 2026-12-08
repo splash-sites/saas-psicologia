@@ -196,7 +196,14 @@ test("evolução: erro do servidor não apaga o texto, e depois salva", async ()
 test("lançar pagamento a receber e marcar como pago", async () => {
   await page.goto("/financeiro/novo");
   await escolherPaciente(page, "Maria da Silva");
-  await page.locator('[name="valor"]').fill("180.50");
+  // Máscara de dinheiro: milhar enquanto digita, centavos ao sair; ponto digitado vira vírgula.
+  const valor = page.locator('[name="valor"]');
+  await valor.pressSequentially("2000");
+  await expect(valor).toHaveValue("2.000");
+  await valor.fill("");
+  await valor.pressSequentially("180.5");
+  await valor.blur();
+  await expect(valor).toHaveValue("180,50");
   await page.locator('input[name="situacao"][value="a_receber"]').check();
   await page.locator('[name="vencimento"]').fill(amanha);
   await enviar(page, "valor");

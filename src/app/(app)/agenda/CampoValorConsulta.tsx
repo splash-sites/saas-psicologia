@@ -2,7 +2,7 @@
 
 import { ErroCampo } from "@/components/ErroCampo";
 import type { ErrosValidacao } from "@/lib/form/validacao";
-import { VALOR_MAXIMO } from "@/lib/dinheiro";
+import { CampoDinheiro } from "@/components/CampoDinheiro";
 
 /** Valor da consulta (R$): vem do paciente, editável; vazio = sem cobrança. */
 export function CampoValorConsulta({
@@ -19,16 +19,10 @@ export function CampoValorConsulta({
   return (
     <label className="flex flex-col gap-1 text-sm">
       Valor da sessão (R$)
-      <input
+      <CampoDinheiro
         name="valor"
-        type="number"
-        step="0.01"
-        min="0.01"
-        max={VALOR_MAXIMO}
-        data-faixa="O valor mínimo é R$ 0,01."
-        data-passo="Use no máximo 2 casas decimais (ex.: 150,50)."
         value={valor}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         placeholder="Sem cobrança"
         className="input"
       />

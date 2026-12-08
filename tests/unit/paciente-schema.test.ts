@@ -117,7 +117,7 @@ describe("pacienteSchema: emergência, responsável e cobrança (0034)", () => {
     const vazio = pacienteSchema.safeParse({ nome: "M", valor_sessao: "" });
     expect(vazio.success && vazio.data.valor_sessao).toBeUndefined();
     expect(pacienteSchema.safeParse({ nome: "M", valor_sessao: "0" }).success).toBe(false);
-    expect(pacienteSchema.safeParse({ nome: "M", valor_sessao: "10.555" }).success).toBe(false);
+    expect(pacienteSchema.safeParse({ nome: "M", valor_sessao: "10,555" }).success).toBe(false);
     const mensal = pacienteSchema.safeParse({ nome: "M", cobranca: "mensal", cobranca_dia: "5" });
     expect(mensal.success && mensal.data).toMatchObject({ cobranca: "mensal", cobranca_dia: 5 });
     expect(pacienteSchema.safeParse({ nome: "M", cobranca_dia: "32" }).success).toBe(false);

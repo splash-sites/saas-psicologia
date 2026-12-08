@@ -20,7 +20,7 @@ describe("valor da consulta (0035)", () => {
   });
 
   it("recusa zero, negativo, mais de 2 casas e acima do limite", () => {
-    for (const v of ["0", "-10", "10.555", "100001"]) {
+    for (const v of ["0", "-10", "10,555", "100001", "100.001,00"]) {
       expect(consultaSchema.safeParse({ ...base, valor: v }).success, v).toBe(false);
     }
   });
