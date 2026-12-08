@@ -10,6 +10,7 @@ import {
   minutoDoTopo,
   type Impedimento,
 } from "@/lib/agenda/arrastar";
+import { semPontoNoDia } from "@/lib/agenda/datas";
 import { paraHora, type HorarioDia } from "@/lib/agenda/horarioAtendimento";
 import { remarcarConsulta } from "./actions";
 
@@ -83,7 +84,7 @@ const FMT_HORA = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 const quando = (inicio: string, fim: string) =>
-  `${FMT_DIA.format(new Date(inicio))} · ${FMT_HORA.format(new Date(inicio))}–${FMT_HORA.format(new Date(fim))}`;
+  `${semPontoNoDia(FMT_DIA.format(new Date(inicio)))} · ${FMT_HORA.format(new Date(inicio))}–${FMT_HORA.format(new Date(fim))}`;
 
 export function ArrasteConsultas({
   children,

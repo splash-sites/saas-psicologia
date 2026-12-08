@@ -148,6 +148,12 @@ export function horaBR(iso: string): string {
 export function dataBR(iso: string): string {
   return FMT_DATA.format(new Date(iso));
 }
+/** "ter, 08 de dezembro": sem o ponto da abreviação do dia (decisão do usuário, 2026-12-08). */
 export function dataLongaBR(iso: string): string {
-  return FMT_DATA_LONGA.format(new Date(iso));
+  return semPontoNoDia(FMT_DATA_LONGA.format(new Date(iso)));
+}
+
+/** Tira o ponto do dia da semana abreviado do Intl ("ter.," vira "ter,"). */
+export function semPontoNoDia(texto: string): string {
+  return texto.replace(/^(\p{L}+)\./u, "$1");
 }

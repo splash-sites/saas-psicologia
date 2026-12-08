@@ -19,7 +19,7 @@ import {
   type ConsultaStatus,
   type Modalidade,
 } from "@/lib/agenda/types";
-import { estadoVisual, exigeEvolucao } from "@/lib/agenda/grade";
+import { estadoVisual } from "@/lib/agenda/grade";
 import { EstadoBadge, HACHURA_BLOQUEIO, classeFaixaFeriado } from "@/app/(app)/agenda/estilos";
 import { EnviarWhatsAppButton } from "@/app/(app)/lembretes/EnviarWhatsAppButton";
 import {
@@ -381,7 +381,8 @@ export default async function DashboardPage() {
     ];
     return itens.sort((a, b) => a.ordem - b.ordem);
   };
-  const itensHoje = itensDoDia(hoje, consultasDoDia);
+  // Canceladas ficam de fora do Hoje (decisão do usuário, 2026-12-08).
+  const itensHoje = itensDoDia(hoje, consultasHoje);
   const eventosHoje = itensHoje.filter((i) => i.tipo === "evento").length;
 
   // Próximos dias: uma linha por dia, com quantas e a partir de que horas.
@@ -601,7 +602,6 @@ export default async function DashboardPage() {
                   const cancelada = c.status === "cancelada";
                   const proxima = proximaHoje?.id === c.id;
                   const avisoFeriado = avisoDaProxima(proximasDeHoje.get(c.id), contexto);
-                  const pendente = !evolucaoId && exigeEvolucao(c, agora);
 
                   const acao = cancelada ? (
                     <Link href={`/agenda/${c.id}/editar`} className={BOTAO_NEUTRO}>
@@ -682,7 +682,6 @@ export default async function DashboardPage() {
                                     Começa em <MinutosAte inicio={c.inicio} inicialISO={agoraISO} /> min
                                   </span>
                                 )}
-                              {pendente && <span className={PILULA_CREME}>Evolução pendente</span>}
                               {avisoFeriado && (
                                 <span
                                   className={`${PILULA} border-[#F5C6D7] bg-[#FCE7EF] text-[#8A1F4C]`}
