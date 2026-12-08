@@ -131,7 +131,7 @@ export function PainelConsulta({
         ? "Sessão em andamento"
         : min <= 60
           ? <>Começa em <MinutosAte inicio={c.inicio} inicialISO={agoraISO} /> min</>
-          : "O botão fica em destaque 10 min antes";
+          : null;
   } else if (c.evolucaoPendente && novaEvolucao) {
     principal = (
       <Link href={novaEvolucao} className="btn btn-primary w-full">
