@@ -51,6 +51,7 @@ import { ObservacaoConsulta } from "./ObservacaoConsulta";
 import { ExcluirConsultaCancelada } from "./ExcluirConsultaCancelada";
 import { TrocarModalidade } from "./TrocarModalidade";
 import { CancelarConsulta } from "./CancelarConsulta";
+import { CopyButton } from "./CopyButton";
 import { agendaHref, type ItemConsulta } from "./tipos";
 
 type Props = {
@@ -115,15 +116,18 @@ export function PainelConsulta({
     est !== "encerrada"
   ) {
     principal = (
-      <a
-        href={c.meet_link}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`btn w-full ${meetEmDestaque(est) ? "btn-primary" : "btn-outline"}`}
-      >
-        <Video className="size-4" aria-hidden />
-        Entrar na chamada
-      </a>
+      <div className="flex gap-2">
+        <a
+          href={c.meet_link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`btn min-w-0 flex-1 ${meetEmDestaque(est) ? "btn-primary" : "btn-outline"}`}
+        >
+          <Video className="size-4" aria-hidden />
+          Entrar na chamada
+        </a>
+        <CopyButton value={c.meet_link} painel />
+      </div>
     );
     const min = minutosAteInicio(c.inicio, agora);
     nota =
