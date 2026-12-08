@@ -20,7 +20,7 @@ import {
   type Modalidade,
 } from "@/lib/agenda/types";
 import { estadoVisual, exigeEvolucao } from "@/lib/agenda/grade";
-import { EstadoBadge, classeFaixaFeriado } from "@/app/(app)/agenda/estilos";
+import { EstadoBadge, HACHURA_BLOQUEIO, classeFaixaFeriado } from "@/app/(app)/agenda/estilos";
 import { EnviarWhatsAppButton } from "@/app/(app)/lembretes/EnviarWhatsAppButton";
 import {
   addDias,
@@ -43,7 +43,7 @@ import { formatarBRL } from "@/lib/financeiro/types";
 import { mesAtual, primeiroDia, ultimoDia } from "@/lib/financeiro/mes";
 import { primeiroNome, renderizarLembrete } from "@/lib/lembretes/template";
 import { whatsappLink, whatsappLinkComTexto } from "@/lib/pacientes/whatsapp";
-import { linkDaConsulta } from "@/lib/agenda/linkOnline";
+import { linkDaConsulta, linkDoEvento } from "@/lib/agenda/linkOnline";
 import { escopoTemCalendar, integracaoGoogleConfigurada } from "@/lib/google/calendar";
 import { ConectarGoogleButton } from "@/app/(app)/configuracoes/ConectarGoogleButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
@@ -83,6 +83,17 @@ type ConsultaPainel = {
     | (PacienteRef & { telefone: string | null; aceita_lembretes: boolean })[]
     | null;
   lembretes: { consulta_inicio: string }[] | null;
+};
+
+/** Evento (bloqueio) da agenda: aparece no Hoje e nos Próximos dias. */
+type EventoPainel = {
+  id: string;
+  inicio: string;
+  fim: string;
+  motivo: string | null;
+  dia_inteiro: boolean;
+  online: boolean;
+  meet_link: string | null;
 };
 
 type PrefLembrete = { antecedencia_horas: number; mensagem_template: string | null };
@@ -160,6 +171,7 @@ export default async function DashboardPage() {
     financeiro,
     { data: nascimentosRaw },
     { data: atrasadosRaw },
+    { data: eventosRaw },
   ] = await Promise.all([
     supabase
       .from("psicologas")
@@ -207,6 +219,15 @@ export default async function DashboardPage() {
       .eq("status", "pendente")
       .lt("vencimento", hoje)
       .limit(1000),
+    // Eventos de hoje e dos próximos dias (por sobreposição: férias que
+    // começaram antes também entram).
+    supabase
+      .from("bloqueios")
+      .select("id, inicio, fim, motivo, dia_inteiro, online, meet_link")
+      .lt("inicio", intervaloDiaBR(addDias(hoje, DIAS_PROXIMOS_LISTA + 1)).inicio)
+      .gt("fim", diaIni)
+      .order("inicio")
+      .limit(500),
   ]);
 
   const contexto = contextoRaw as ContextoPainel | null;
@@ -345,13 +366,27 @@ export default async function DashboardPage() {
     return `${dia} · ${horaBR(iso)}`;
   };
 
+  // Consultas e eventos de um dia, em ordem: eventos de dia inteiro primeiro.
+  const eventos = (eventosRaw ?? []) as EventoPainel[];
+  const itensDoDia = (chave: string, consultas: ConsultaPainel[]): ItemDia[] => {
+    // Compara como data: o banco devolve "+00:00" e o intervalo vem com "Z".
+    const ms = (iso: string) => new Date(iso).getTime();
+    const { inicio, fim } = intervaloDiaBR(chave);
+    const itens: ItemDia[] = [
+      ...consultas.map((c) => ({ tipo: "consulta" as const, c, ordem: ms(c.inicio) })),
+      ...eventos
+        .filter((e) => ms(e.inicio) < ms(fim) && ms(e.fim) > ms(inicio))
+        .map((e) => ({ tipo: "evento" as const, e, ordem: e.dia_inteiro ? 0 : ms(e.inicio) })),
+    ];
+    return itens.sort((a, b) => a.ordem - b.ordem);
+  };
+  const itensHoje = itensDoDia(hoje, consultasDoDia);
+  const eventosHoje = itensHoje.filter((i) => i.tipo === "evento").length;
+
   // Próximos dias: uma linha por dia, com quantas e a partir de que horas.
   const proximosDias = Array.from({ length: DIAS_PROXIMOS_LISTA }, (_, i) => {
     const chave = addDias(hoje, i + 1);
-    return {
-      chave,
-      lista: futuras.filter((c) => dataChaveBR(c.inicio) === chave),
-    };
+    return { chave, itens: itensDoDia(chave, futuras.filter((c) => dataChaveBR(c.inicio) === chave)) };
   });
 
   const listaAniversarios = aniversarios.size > 0 && (
@@ -517,6 +552,7 @@ export default async function DashboardPage() {
                 Hoje
                 <span className="text-[13px] font-medium text-[#4A5F5A] sm:text-sm">
                   {" "}· {consultasHoje.length} consulta{consultasHoje.length === 1 ? "" : "s"}
+                  {eventosHoje > 0 && ` · ${eventosHoje} evento${eventosHoje === 1 ? "" : "s"}`}
                 </span>
               </h2>
               <Link href="/agenda" className={`text-[13px] sm:text-sm ${LINK_ACAO}`}>
@@ -525,7 +561,7 @@ export default async function DashboardPage() {
               </Link>
             </div>
 
-            {consultasDoDia.length === 0 ? (
+            {itensHoje.length === 0 ? (
               <div className="border-t border-[#EEF3F1] p-3">
                 <EstadoVazio
                   icon={CalendarCheck}
@@ -546,7 +582,15 @@ export default async function DashboardPage() {
               </div>
             ) : (
               <ul>
-                {consultasDoDia.map((c) => {
+                {itensHoje.map((item) => {
+                  if (item.tipo === "evento") {
+                    return (
+                      <li key={`e-${item.e.id}`}>
+                        <LinhaEvento e={item.e} agora={agora} linkFixo={contexto?.link_atendimento_online} />
+                      </li>
+                    );
+                  }
+                  const c = item.c;
                   const pac = unico(c.pacientes);
                   const estado = estadoSessao(c.inicio, c.fim, agora);
                   const visual = estadoVisual(c, agora);
@@ -788,12 +832,10 @@ export default async function DashboardPage() {
             <ul>
               {proximosDias.map((d, i) => {
                 const rotulo = i === 0 ? "Amanhã" : diaCurto(d.chave);
-                const resumo = d.lista.length
-                  ? `${d.lista.length} consulta${d.lista.length === 1 ? "" : "s"} · a partir das ${horaBR(d.lista[0].inicio)}`
-                  : "Nenhuma consulta";
+                const resumo = resumoDoDia(d.itens);
                 const linha = "flex min-h-12 items-center gap-3 px-4 sm:gap-3.5 sm:px-5 sm:py-3";
                 const dia = "w-[88px] flex-none whitespace-nowrap text-sm font-bold sm:w-[92px]";
-                if (!d.lista.length) {
+                if (!d.itens.length) {
                   return (
                     <li key={d.chave} className={`border-t border-[#EEF3F1] ${linha}`}>
                       <span className={dia}>{rotulo}</span>
@@ -814,7 +856,28 @@ export default async function DashboardPage() {
                         />
                       </summary>
                       <ul className="flex flex-col pb-2">
-                        {d.lista.map((c) => {
+                        {d.itens.map((item) => {
+                          if (item.tipo === "evento") {
+                            const e = item.e;
+                            return (
+                              <li key={`e-${e.id}`}>
+                                <Link
+                                  href={`/agenda?evento=${e.id}`}
+                                  className="flex min-h-10 items-center gap-3 px-4 py-1.5 hover:bg-[#F9FBFA] sm:gap-3.5 sm:px-5"
+                                >
+                                  <span className="w-[88px] flex-none text-[13px] font-semibold text-[#3D524D] sm:w-[92px]">
+                                    {e.dia_inteiro ? "Dia inteiro" : `${horaBR(e.inicio)}–${horaBR(e.fim)}`}
+                                  </span>
+                                  <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-sm font-semibold text-[#3D524D]">
+                                    {e.online && <Video className="size-4 shrink-0" aria-hidden />}
+                                    <span className="truncate">{e.motivo || "Evento"}</span>
+                                  </span>
+                                  <PilulaEvento />
+                                </Link>
+                              </li>
+                            );
+                          }
+                          const c = item.c;
                           const pac = unico(c.pacientes);
                           return (
                             <li key={c.id}>
@@ -846,6 +909,83 @@ export default async function DashboardPage() {
 
           <div className="lg:hidden">{listaAniversarios}</div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+type ItemDia =
+  | { tipo: "consulta"; c: ConsultaPainel; ordem: number }
+  | { tipo: "evento"; e: EventoPainel; ordem: number };
+
+/** "4 consultas · 1 evento · a partir das 08:00" (dia inteiro não conta para o horário). */
+function resumoDoDia(itens: ItemDia[]): string {
+  if (!itens.length) return "Nenhuma consulta";
+  const consultas = itens.filter((i) => i.tipo === "consulta").length;
+  const eventos = itens.length - consultas;
+  const partes = [
+    consultas ? `${consultas} consulta${consultas === 1 ? "" : "s"}` : "",
+    eventos ? `${eventos} evento${eventos === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  const primeiro = itens.find((i) => i.tipo === "consulta" || !i.e.dia_inteiro);
+  if (primeiro) partes.push(`a partir das ${horaBR(primeiro.tipo === "consulta" ? primeiro.c.inicio : primeiro.e.inicio)}`);
+  return partes.join(" · ");
+}
+
+function PilulaEvento() {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center rounded-full border border-[#DDE6E3] px-2.5 py-0.5 text-xs font-semibold text-[#3D524D]"
+      style={HACHURA_BLOQUEIO}
+    >
+      Evento
+    </span>
+  );
+}
+
+/** Evento no Hoje: horário (ou dia inteiro), nome e "Entrar na chamada" se tiver Meet. */
+function LinhaEvento({
+  e,
+  agora,
+  linkFixo,
+}: {
+  e: EventoPainel;
+  agora: Date;
+  linkFixo: string | null | undefined;
+}) {
+  const link = linkDoEvento(e, linkFixo);
+  const terminou = new Date(e.fim) <= agora;
+  return (
+    <div className="flex gap-3 border-t border-[#EEF3F1] px-4 py-3 sm:items-center sm:gap-3.5 sm:px-5">
+      <Link href={`/agenda?evento=${e.id}`} className="flex w-11 flex-none flex-col hover:opacity-80 sm:w-12">
+        {e.dia_inteiro ? (
+          <span className="text-xs font-bold leading-tight sm:text-[13px]">Dia inteiro</span>
+        ) : (
+          <>
+            <span className="text-sm font-bold sm:text-[15px]">{horaBR(e.inicio)}</span>
+            <span className="text-xs text-[#4A5F5A]">{horaBR(e.fim)}</span>
+          </>
+        )}
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3.5">
+        <Link href={`/agenda?evento=${e.id}`} className="flex min-w-0 flex-1 flex-col gap-1 hover:opacity-80">
+          <span className={`flex items-center gap-1.5 break-words text-[15px] font-semibold text-[#3D524D] ${terminou ? "opacity-70" : ""}`}>
+            {e.online && <Video className="size-4 shrink-0" aria-hidden />}
+            {e.motivo || "Evento"}
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5 text-xs text-[#4A5F5A] sm:text-[13px]">
+            <PilulaEvento />
+            {link ? "Com link de chamada" : "Horário bloqueado"}
+          </span>
+        </Link>
+        {link && !terminou && (
+          <div className="self-start sm:self-center">
+            <a href={link} target="_blank" rel="noopener noreferrer" className={BOTAO_NEUTRO}>
+              <Video className="size-4" aria-hidden />
+              Entrar na chamada
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );
