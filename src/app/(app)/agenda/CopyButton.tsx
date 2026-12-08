@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Link2 } from "lucide-react";
+import { Check, Copy, Share } from "lucide-react";
 
 // Mesmo corte do Tailwind `sm`: abaixo disso o botão do painel é só o ícone.
 const CELULAR = "(max-width: 639px)";
@@ -15,8 +15,8 @@ export function CopyButton({
   label?: string;
   /**
    * Painel da consulta: ao lado do "Entrar na chamada". No computador, ícone +
-   * texto; no celular, só o ícone (44×44) e, com navigator.share, abre o
-   * compartilhamento do aparelho em vez de copiar.
+   * "Copiar link"; no celular, só o ícone (48×48) e, com navigator.share, abre
+   * o compartilhamento do aparelho em vez de copiar.
    */
   painel?: boolean;
 }) {
@@ -41,31 +41,40 @@ export function CopyButton({
   }
 
   return (
-    <button
-      type="button"
-      aria-label="Copiar link da chamada"
-      onClick={async () => {
-        if (window.matchMedia(CELULAR).matches && typeof navigator.share === "function") {
-          try {
-            await navigator.share({ url: value });
-          } catch {
-            // cancelado pela psicóloga — nada a fazer
+    <span className="relative flex shrink-0">
+      <button
+        type="button"
+        aria-label="Copiar link da chamada"
+        onClick={async () => {
+          if (window.matchMedia(CELULAR).matches && typeof navigator.share === "function") {
+            try {
+              await navigator.share({ url: value });
+            } catch {
+              // cancelado pela psicóloga — nada a fazer
+            }
+            return;
           }
-          return;
-        }
-        await copiar();
-      }}
-      className={`btn btn-outline min-h-11 shrink-0 sm:min-h-0 sm:px-4 ${copiado ? "px-3" : "w-11 px-0 sm:w-auto"}`}
-    >
-      {copiado ? (
-        <Check className="size-4 text-green-700" aria-hidden />
-      ) : (
-        <Link2 className="size-4" aria-hidden />
-      )}
-      {/* No celular o texto só aparece depois de copiar. */}
-      <span className={copiado ? "inline" : "hidden sm:inline"} aria-live="polite">
-        {copiado ? "Link copiado" : "Copiar link"}
+          await copiar();
+        }}
+        className={`flex size-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#C9D6D2] bg-white text-sm font-semibold hover:bg-[#F4F7F6] sm:h-11 sm:w-auto sm:px-3.5 ${copiado ? "text-[#0F766E]" : "text-[#12302B]"}`}
+      >
+        {copiado ? (
+          <Check className="size-4" aria-hidden />
+        ) : (
+          <>
+            <Share className="size-[18px] sm:hidden" aria-hidden />
+            <Copy className="hidden size-4 sm:block" aria-hidden />
+          </>
+        )}
+        <span className="hidden sm:inline">{copiado ? "Link copiado" : "Copiar link"}</span>
+      </button>
+      {/* No celular o botão é só o ícone: o aviso fica embaixo dele. */}
+      <span
+        role="status"
+        className="absolute right-0 top-full mt-1 whitespace-nowrap text-xs font-semibold text-[#0F766E] sm:sr-only"
+      >
+        {copiado ? "✓ Link copiado" : ""}
       </span>
-    </button>
+    </span>
   );
 }

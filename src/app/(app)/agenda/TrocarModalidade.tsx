@@ -1,7 +1,6 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { ArrowLeftRight } from "lucide-react";
 
 // Atalho do painel da consulta: "Mudar para presencial"/"Mudar para online"
 // (2026-12-02). O envio atualiza o Google, que pode levar um instante.
@@ -25,9 +24,8 @@ function Botao({ para }: { para: "online" | "presencial" }) {
     <button
       type="submit"
       disabled={pending}
-      className="inline-flex items-center gap-1 text-xs font-medium text-teal-800 hover:opacity-80 disabled:opacity-60"
+      className="inline-flex min-h-11 items-center text-[13px] font-semibold text-[#0F766E] hover:text-[#12302B] disabled:opacity-60 sm:min-h-0"
     >
-      <ArrowLeftRight className="size-3.5" aria-hidden />
       {pending ? "Mudando…" : `Mudar para ${para}`}
     </button>
   );

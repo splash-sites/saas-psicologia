@@ -274,7 +274,7 @@ test("painel da consulta: pagamento adiantado de sessão futura e desfazer", asy
   const painel = page.getByRole("dialog");
   await expect(painel).toContainText("R$ 220,00");
   await expect(painel).not.toContainText("entra como a receber");
-  await painel.getByRole("button", { name: "Registrar pagamento adiantado" }).click();
+  await painel.getByRole("button", { name: /Registrar adiantado/ }).click();
   await painel.locator("select").last().selectOption("pix");
   await painel.getByRole("button", { name: "Confirmar" }).click();
   await expect(painel.getByText("Pagamento registrado.")).toBeVisible();
