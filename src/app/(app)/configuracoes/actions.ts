@@ -122,7 +122,7 @@ export async function salvarFeriados(
 }
 
 /**
- * Horário de atendimento (0044): os 7 dias de uma vez. Usado pela prévia de
+ * Horário de atendimento (0044, intervalo 0048): os 7 dias de uma vez. Usado pela prévia de
  * horários livres ao marcar consulta; não impede marcar fora dele.
  */
 export async function salvarHorarioAtendimento(
@@ -141,7 +141,15 @@ export async function salvarHorarioAtendimento(
 
   // RLS: só as linhas da própria conta.
   const { error } = await supabase.from("horarios_atendimento").upsert(
-    horario.map((h) => ({ psicologa_id: user.id, dia_semana: h.dia, ativo: h.ativo, inicio: h.inicio, fim: h.fim })),
+    horario.map((h) => ({
+      psicologa_id: user.id,
+      dia_semana: h.dia,
+      ativo: h.ativo,
+      inicio: h.inicio,
+      fim: h.fim,
+      intervalo_inicio: h.intervaloInicio,
+      intervalo_fim: h.intervaloFim,
+    })),
     { onConflict: "psicologa_id,dia_semana" },
   );
   if (error) return { error: "Não foi possível salvar o horário de atendimento." };

@@ -51,4 +51,33 @@ describe.skipIf(!hasLocalSupabase)("Horário de atendimento (0044)", () => {
     ).not.toBeNull();
     expect((await a.c.from("horarios_atendimento").insert({ psicologa_id: a.id, dia_semana: 7 })).error).not.toBeNull();
   });
+
+  it("intervalo (0048): grava o válido e recusa o que sai do dia ou fica pela metade", async () => {
+    const a = await conta("intervalo");
+    const base = { psicologa_id: a.id, dia_semana: 1, ativo: true, inicio: "08:00", fim: "20:00" };
+    const tenta = (extra: Record<string, string | null>) =>
+      a.c.from("horarios_atendimento").upsert({ ...base, ...extra }, { onConflict: "psicologa_id,dia_semana" });
+    expect((await tenta({ intervalo_inicio: "12:00", intervalo_fim: "13:30" })).error).toBeNull();
+    expect((await tenta({ intervalo_inicio: "12:00", intervalo_fim: null })).error).not.toBeNull();
+    expect((await tenta({ intervalo_inicio: "13:30", intervalo_fim: "12:00" })).error).not.toBeNull();
+    expect((await tenta({ intervalo_inicio: "08:00", intervalo_fim: "09:00" })).error).not.toBeNull();
+    expect((await tenta({ intervalo_inicio: "19:00", intervalo_fim: "20:00" })).error).not.toBeNull();
+    const { data } = await a.c.from("horarios_atendimento").select("intervalo_inicio, intervalo_fim").single();
+    expect(data).toEqual({ intervalo_inicio: "12:00:00", intervalo_fim: "13:30:00" });
+    expect((await tenta({ intervalo_inicio: null, intervalo_fim: null })).error).toBeNull();
+  });
+
+  it("intervalo (0048): B não muda o intervalo da A", async () => {
+    const a = await conta("iva");
+    const b = await conta("ivb");
+    await a.c.from("horarios_atendimento").insert({ psicologa_id: a.id, dia_semana: 1, ativo: true, inicio: "08:00", fim: "20:00" });
+    const { data } = await b.c
+      .from("horarios_atendimento")
+      .update({ intervalo_inicio: "12:00", intervalo_fim: "13:00" })
+      .eq("psicologa_id", a.id)
+      .select("dia_semana");
+    expect(data).toEqual([]);
+    const { data: daA } = await a.c.from("horarios_atendimento").select("intervalo_inicio").single();
+    expect(daA!.intervalo_inicio).toBeNull();
+  });
 });

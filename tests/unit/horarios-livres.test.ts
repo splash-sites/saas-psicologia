@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   HORARIO_PADRAO,
+  dentroDoAtendimento,
+  erroDoDia,
+  intervaloSugerido,
+  resumoDosDias,
+  textoDoDia,
   horarioDaConta,
   horariosLivres,
   lerHorarioDoFormulario,
@@ -9,7 +14,8 @@ import {
   type HorarioDia,
 } from "@/lib/agenda/horarioAtendimento";
 
-const quarta: HorarioDia = { dia: 3, ativo: true, inicio: "08:00", fim: "20:00" };
+const quarta: HorarioDia = { dia: 3, ativo: true, inicio: "08:00", fim: "20:00", intervaloInicio: null, intervaloFim: null };
+const comAlmoco: HorarioDia = { ...quarta, intervaloInicio: "12:00", intervaloFim: "13:30" };
 const h = (s: string) => {
   const [a, b] = s.split(":").map(Number);
   return a * 60 + b;
@@ -90,7 +96,7 @@ describe("horário da conta e formulário", () => {
 
   it("linhas do banco substituem o padrão e cortam os segundos", () => {
     const p = horarioDaConta([{ dia_semana: 6, ativo: true, inicio: "09:00:00", fim: "13:00:00" }]);
-    expect(p[6]).toEqual({ dia: 6, ativo: true, inicio: "09:00", fim: "13:00" });
+    expect(p[6]).toEqual({ dia: 6, ativo: true, inicio: "09:00", fim: "13:00", intervaloInicio: null, intervaloFim: null });
     expect(p[1].ativo).toBe(true);
   });
 
@@ -102,7 +108,85 @@ describe("horário da conta e formulário", () => {
     };
     const { horario, erros } = lerHorarioDoFormulario((c) => campos[c] ?? null);
     expect(Object.keys(erros)).toEqual(["fim_1"]);
-    expect(horario[0]).toEqual({ dia: 0, ativo: false, inicio: "08:00", fim: "20:00" });
-    expect(horario[2]).toEqual({ dia: 2, ativo: true, inicio: "07:30", fim: "12:00" });
+    expect(horario[0]).toEqual({ dia: 0, ativo: false, inicio: "08:00", fim: "20:00", intervaloInicio: null, intervaloFim: null });
+    expect(horario[2]).toEqual({ dia: 2, ativo: true, inicio: "07:30", fim: "12:00", intervaloInicio: null, intervaloFim: null });
+  });
+});
+
+describe("intervalo no dia (0048)", () => {
+  it("nenhum horário livre cruza o intervalo; encostar pode", () => {
+    const l = horas(horariosLivres({ horario: comAlmoco, duracao: 50, ocupados: [] }));
+    expect(l).toContain("11:00"); // 11:00–11:50 termina antes das 12:00
+    expect(l).not.toContain("11:30"); // 11:30–12:20 cruza o intervalo
+    expect(l).not.toContain("12:00");
+    expect(l).not.toContain("13:00");
+    expect(l).toContain("13:30"); // volta do intervalo
+    expect(l.at(-1)).toBe("19:00");
+  });
+
+  it("volta do intervalo fora da meia hora: o próximo começo é a meia hora seguinte", () => {
+    const l = horas(horariosLivres({ horario: { ...quarta, intervaloInicio: "12:00", intervaloFim: "13:15" }, duracao: 50, ocupados: [] }));
+    expect(l).not.toContain("13:00");
+    expect(l).toContain("13:30");
+  });
+
+  it("sem intervalo continua igual (mesmos horários de antes)", () => {
+    expect(horariosLivres({ horario: quarta, duracao: 50, ocupados: [] }).length).toBe(23);
+  });
+
+  it("dentroDoAtendimento e textoDoDia", () => {
+    expect(dentroDoAtendimento(comAlmoco, h("10:00"), 50)).toBe(true);
+    expect(dentroDoAtendimento(comAlmoco, h("11:30"), 50)).toBe(false);
+    expect(dentroDoAtendimento(comAlmoco, h("13:30"), 50)).toBe(true);
+    expect(dentroDoAtendimento(quarta, h("11:30"), 50)).toBe(true);
+    expect(dentroDoAtendimento({ ...quarta, ativo: false }, h("10:00"), 50)).toBe(false);
+    expect(textoDoDia(comAlmoco)).toBe("08:00–12:00 e 13:30–20:00");
+    expect(textoDoDia(quarta)).toBe("08:00–20:00");
+  });
+
+  it("erroDoDia segue o CHECK do banco", () => {
+    expect(erroDoDia(comAlmoco)).toBeNull();
+    expect(erroDoDia({ ...quarta, fim: "07:00" })).toMatch(/fim precisa ser depois/);
+    expect(erroDoDia({ ...comAlmoco, intervaloInicio: "08:00" })).toMatch(/primeiro horário/);
+    expect(erroDoDia({ ...comAlmoco, intervaloFim: "11:00" })).toMatch(/segundo horário precisa começar/);
+    expect(erroDoDia({ ...comAlmoco, intervaloFim: "20:00" })).toMatch(/segundo horário, o fim/);
+    expect(erroDoDia({ ...comAlmoco, intervaloFim: "" })).toMatch(/intervalo/);
+  });
+
+  it("intervalo sugerido: 12:00–13:30 se couber, senão uma hora no meio do dia", () => {
+    expect(intervaloSugerido(quarta)).toEqual({ inicio: "12:00", fim: "13:30" });
+    expect(intervaloSugerido({ inicio: "13:00", fim: "21:00" })).toEqual({ inicio: "17:00", fim: "18:00" });
+  });
+
+  it("formulário lê o intervalo; inválido num dia ligado é erro; num desligado some", () => {
+    const campos: Record<string, string> = {
+      ativo_1: "on", inicio_1: "08:00", fim_1: "20:00", intervalo_1: "on", intervalo_inicio_1: "12:00", intervalo_fim_1: "13:30",
+      ativo_2: "on", inicio_2: "08:00", fim_2: "20:00", intervalo_2: "on", intervalo_inicio_2: "13:30", intervalo_fim_2: "12:00",
+      inicio_6: "08:00", fim_6: "12:00", intervalo_6: "on", intervalo_inicio_6: "13:00", intervalo_fim_6: "14:00",
+      ativo_3: "on", inicio_3: "08:00", fim_3: "20:00", intervalo_inicio_3: "12:00", intervalo_fim_3: "13:30",
+    };
+    const { horario, erros } = lerHorarioDoFormulario((c) => campos[c] ?? null);
+    expect(horario[1]).toMatchObject({ intervaloInicio: "12:00", intervaloFim: "13:30" });
+    expect(Object.keys(erros)).toEqual(["fim_2"]);
+    expect(erros.fim_2[0]).toMatch(/^Terça: /);
+    expect(horario[6]).toMatchObject({ ativo: false, inicio: "08:00", fim: "12:00", intervaloInicio: null, intervaloFim: null });
+    // Sem a caixa "Intervalo" marcada, os horários do intervalo não valem.
+    expect(horario[3]).toMatchObject({ intervaloInicio: null, intervaloFim: null });
+  });
+
+  it("horário da conta lê o intervalo do banco", () => {
+    const p = horarioDaConta([{ dia_semana: 1, ativo: true, inicio: "08:00:00", fim: "20:00:00", intervalo_inicio: "12:00:00", intervalo_fim: "13:30:00" }]);
+    expect(p[1]).toMatchObject({ intervaloInicio: "12:00", intervaloFim: "13:30" });
+  });
+});
+
+describe("resumoDosDias", () => {
+  const com = (dias: number[]) => HORARIO_PADRAO.map((d) => ({ ...d, ativo: dias.includes(d.dia) }));
+  it("blocos de três ou mais viram 'a'", () => {
+    expect(resumoDosDias(HORARIO_PADRAO)).toBe("Seg a sex");
+    expect(resumoDosDias(com([1, 3, 5]))).toBe("Seg, qua e sex");
+    expect(resumoDosDias(com([1, 2, 3, 6]))).toBe("Seg a qua e sáb");
+    expect(resumoDosDias(com([0, 1, 2, 3, 4, 5, 6]))).toBe("Seg a dom");
+    expect(resumoDosDias(com([]))).toBeNull();
   });
 });

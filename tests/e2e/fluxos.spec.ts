@@ -584,7 +584,7 @@ test("prontuário em PDF baixa direto da página do paciente", async () => {
 test("exportar todos os dados baixa um ZIP", async () => {
   await page.goto("/configuracoes");
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: /Exportar todos os dados/ }).click();
+  await page.getByRole("link", { name: "Baixar (.zip)" }).click();
   const arquivo = await download;
   expect(arquivo.suggestedFilename()).toMatch(/^prontuarios-\d{4}-\d{2}-\d{2}\.zip$/);
 });

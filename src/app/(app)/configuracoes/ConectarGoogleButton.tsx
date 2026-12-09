@@ -7,7 +7,18 @@ import { useGoogleCodeClient } from "@/lib/google/useGoogleCodeClient";
 
 // Conecta (ou reconecta) a Google Agenda à conta logada, seja qual for o jeito
 // de login. O token fica ligado a esta conta; a sessão não muda.
-export function ConectarGoogleButton({ label, clientId }: { label: string; clientId: string }) {
+export function ConectarGoogleButton({
+  label,
+  clientId,
+  className = "w-fit btn btn-primary",
+  icone,
+}: {
+  label: string;
+  clientId: string;
+  /** Classes do botão (padrão: primário do tamanho do texto). */
+  className?: string;
+  icone?: React.ReactNode;
+}) {
   const router = useRouter();
   const { pronto, pedirCodigo } = useGoogleCodeClient(clientId, ESCOPO_AGENDA);
   const [enviando, setEnviando] = useState(false);
@@ -43,7 +54,8 @@ export function ConectarGoogleButton({ label, clientId }: { label: string; clien
 
   return (
     <div className="flex flex-col gap-2">
-      <button onClick={conectar} disabled={!pronto || enviando} className="w-fit btn btn-primary">
+      <button type="button" onClick={conectar} disabled={!pronto || enviando} className={className}>
+        {icone}
         {enviando ? "Conectando..." : label}
       </button>
       {erro && (

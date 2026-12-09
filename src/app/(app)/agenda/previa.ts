@@ -66,7 +66,7 @@ export async function semanaParaPrevia(data: string, ignorarId?: string): Promis
       supabase.from("bloqueios").select("id, inicio, fim, motivo, dia_inteiro").lt("inicio", ate).gt("fim", de).limit(500),
       supabase.from("psicologas").select("feriados_uf, mostrar_feriados").eq("id", user.id).maybeSingle(),
       // Sem a migration 0044, dá erro e vale o horário padrão.
-      supabase.from("horarios_atendimento").select("dia_semana, ativo, inicio, fim"),
+      supabase.from("horarios_atendimento").select("dia_semana, ativo, inicio, fim, intervalo_inicio, intervalo_fim"),
       supabase
         .from("pacientes")
         .select("id, nome, data_nascimento, telefone")

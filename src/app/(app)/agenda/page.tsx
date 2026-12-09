@@ -192,7 +192,7 @@ export default async function AgendaPage({
             .maybeSingle()
         : Promise.resolve({ data: null }),
       // Horário de atendimento (0044): aviso ao remarcar arrastando.
-      supabase.from("horarios_atendimento").select("dia_semana, ativo, inicio, fim"),
+      supabase.from("horarios_atendimento").select("dia_semana, ativo, inicio, fim, intervalo_inicio, intervalo_fim"),
     ]);
 
   const rows = (consultasRaw ?? []) as unknown as ConsultaRow[];

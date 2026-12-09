@@ -16,7 +16,7 @@ import {
 import { semanaParaPrevia, type ItemPrevia, type SemanaPrevia } from "./previa";
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const AJUSTAR = "/configuracoes#horario-atendimento";
+const AJUSTAR = "/configuracoes#horario";
 
 type Props = {
   /** Data escolhida no formulário (AAAA-MM-DD); a prévia segue a semana dela. */
